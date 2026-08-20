@@ -35,6 +35,7 @@ from typing import Any
 
 __all__ = [
     "ALL_ABLATIONS",
+    "BASELINE_ABLATIONS",
     "CANONICAL_ABLATIONS",
     "CELL_MARKER_NAME",
     "STAGED_ABLATIONS",
@@ -71,6 +72,10 @@ class AblationRow(StrEnum):
     ANALYZER_CUTS_ONLY = "analyzer_cuts_only"
     PARAMS_PLUS_CUTS = "params_plus_cuts"
     FULL_OPOP = "full_opop"
+    SMAC_TUNED = "smac_tuned"
+    MODELING_AGENT_ONLY = "modeling_agent_only"
+    MATHEURISTIC = "matheuristic"
+    LLM_ENHANCED = "llm_enhanced"
     S0 = "S0"
     S1 = "S1"
     S2 = "S2"
@@ -87,6 +92,18 @@ CANONICAL_ABLATIONS: tuple[AblationRow, ...] = (
     AblationRow.FULL_OPOP,
 )
 
+#: The six fair baseline families (plan task 20): identical instances / seeds /
+#: end-to-end budget / artifact schema, routed through the matrix driver. Kept
+#: separate from the S0–S4 credit-assignment ablations.
+BASELINE_ABLATIONS: tuple[AblationRow, ...] = (
+    AblationRow.SCIP_DEFAULT,
+    AblationRow.SMAC_TUNED,
+    AblationRow.PARAMS_ONLY,
+    AblationRow.MODELING_AGENT_ONLY,
+    AblationRow.MATHEURISTIC,
+    AblationRow.LLM_ENHANCED,
+)
+
 #: The staged search-ladder ablation rows (S0–S4).
 STAGED_ABLATIONS: tuple[AblationRow, ...] = (
     AblationRow.S0,
@@ -96,8 +113,14 @@ STAGED_ABLATIONS: tuple[AblationRow, ...] = (
     AblationRow.S4,
 )
 
-#: Every recognised ablation row (named + staged).
-ALL_ABLATIONS: tuple[AblationRow, ...] = CANONICAL_ABLATIONS + STAGED_ABLATIONS
+#: Every recognised ablation row (named + staged + the four baseline-only rows;
+#: ``scip_default`` / ``params_only`` already appear in the canonical five).
+ALL_ABLATIONS: tuple[AblationRow, ...] = CANONICAL_ABLATIONS + STAGED_ABLATIONS + (
+    AblationRow.SMAC_TUNED,
+    AblationRow.MODELING_AGENT_ONLY,
+    AblationRow.MATHEURISTIC,
+    AblationRow.LLM_ENHANCED,
+)
 
 
 def _slugify(text: str) -> str:

@@ -31,6 +31,7 @@ from opop.experiments.matrix import (
     write_cell_marker,
 )
 from opop.experiments.runner import (
+    ConfirmationRequiredError,
     DryRunRunner,
     Job,
     LocalRunner,
@@ -285,13 +286,15 @@ class TestRunners:
         assert not is_cell_done(cells[1], tmp_path)
 
     @pytest.mark.parametrize("kind", ["slurm", "qz"])
-    def test_cluster_runner_plans_but_submit_raises(self, kind: str) -> None:
+    def test_cluster_runner_plans_and_gates_submission(self, kind: str) -> None:
         matrix = _matrix()
         runner = runner_for(kind)
         jobs = runner.plan_jobs(matrix)
         assert len(jobs) == len(matrix.expand())
         assert all(j.runner_kind == kind and j.command for j in jobs)
-        with pytest.raises(NotImplementedError):
+        # Real submission (no injected scheduler) is refused without the exact
+        # typed confirmation token (never auto-submitted).
+        with pytest.raises(ConfirmationRequiredError):
             runner.submit_jobs(matrix, work_fn=_noop_work)
 
     def test_plan_jobs_accepts_cells_or_matrix(self) -> None:

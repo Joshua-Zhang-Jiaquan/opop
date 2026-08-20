@@ -446,7 +446,7 @@ def test_claims_audit_catches_dev_validation_number(
 
 
 def test_claims_audit_missing_thesis_report(tmp_path: Path) -> None:
-    """claims_audit.py should work without a thesis report (just reports it)."""
+    """Fail-closed: claims present but no thesis_report.json must FAIL."""
     paper_dir = tmp_path / "no_report_paper"
     paper_dir.mkdir()
     paper_md = paper_dir / "paper.md"
@@ -464,10 +464,42 @@ def test_claims_audit_missing_thesis_report(tmp_path: Path) -> None:
         text=True,
         cwd=str(_REPO),
         timeout=30,
+        check=False,
     )
 
-    # Should pass (or at worst exit 0 when there are no overclaims)
-    # The note about missing thesis report is informational only
+    # A claim that cannot be verified against any thesis report is a hard failure.
+    assert result.returncode == 1, (
+        f"claims_audit.py should FAIL when claims are present but no thesis report exists:\n"
+        f"{result.stdout}"
+    )
+    assert "missing_thesis_report" in result.stdout.lower() or "FAIL" in result.stdout
+
+
+def test_claims_audit_missing_thesis_report_no_claims(tmp_path: Path) -> None:
+    """A claim-free paper with no thesis report still passes (nothing to verify)."""
+    paper_dir = tmp_path / "no_report_no_claims_paper"
+    paper_dir.mkdir()
+    paper_md = paper_dir / "paper.md"
+
+    paper_md.write_text(
+        "# OPOP Paper\n\n" +
+        "This document describes the method and makes no performance claims.\n",
+        encoding="utf-8",
+    )
+
+    script = str(_SCRIPTS / "claims_audit.py")
+    result = subprocess.run(
+        [sys.executable, script, str(paper_md)],
+        capture_output=True,
+        text=True,
+        cwd=str(_REPO),
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, (
+        f"claims_audit.py should pass for a claim-free paper:\n{result.stdout}"
+    )
     assert "PASS" in result.stdout or "No issues" in result.stdout
 
 
@@ -502,3 +534,53 @@ def test_claims_audit_verdict_mismatch(
         f"claims_audit.py should flag verdict mismatch:\n{result.stdout}"
     )
     assert "verdict_mismatch" in result.stdout.lower() or "FAIL" in result.stdout
+
+
+def test_claims_audit_test_counts_passes_when_marked_regenerate(tmp_path: Path) -> None:
+    """A test-count claim marked as needing regeneration passes the audit."""
+    md = tmp_path / "readme.md"
+    md.write_text(
+        "# README\n\n"
+        "[![Tests](https://img.shields.io/badge/tests-801%20collected%20(regenerate)-yellow.svg)]()\n",
+        encoding="utf-8",
+    )
+
+    script = str(_SCRIPTS / "claims_audit.py")
+    result = subprocess.run(
+        [sys.executable, script, str(md), "--check-test-counts"],
+        capture_output=True,
+        text=True,
+        cwd=str(_REPO),
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, (
+        f"test-count audit should pass for a regenerate-marked claim:\n{result.stdout}"
+    )
+    assert "PASS" in result.stdout
+
+
+def test_claims_audit_test_counts_fails_for_stale_claim(tmp_path: Path) -> None:
+    """A stale test-count claim (not marked regenerate) fails the audit."""
+    md = tmp_path / "readme.md"
+    md.write_text(
+        "# README\n\nWe have 782 passed, 11 skipped in the suite.\n",
+        encoding="utf-8",
+    )
+
+    script = str(_SCRIPTS / "claims_audit.py")
+    result = subprocess.run(
+        [sys.executable, script, str(md), "--check-test-counts"],
+        capture_output=True,
+        text=True,
+        cwd=str(_REPO),
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 1, (
+        f"test-count audit should fail for a stale claim:\n{result.stdout}"
+    )
+    assert "FAIL" in result.stdout
+    assert "environment-dependent" in result.stdout.lower()

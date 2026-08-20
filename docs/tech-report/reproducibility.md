@@ -2,17 +2,36 @@
 
 ## Reproducibility Manifest
 
-Every OPOP experimental run writes a `repro_manifest.json` at the top-level output directory. The manifest is a JSON object with the following required fields:
+OPOP writes reproducibility manifests at two levels.
+
+### Top-level run manifest
+
+Every run writes a `repro_manifest.json` at the top-level output directory. It is
+a summary that links to each per-instance run. Required fields:
 
 - `plan_name`: the experiment plan identifier (e.g., `"phase1_smoke"`)
 - `config`: the full run configuration (budget, solver, controller, etc.)
+- `n_instances`: number of instances in the run
+- `n_seeds`: number of seeds per instance
+- `instances`: a list of `{instance_id, seed, run_dir, manifest}` entries, where
+  `run_dir` points at the per-instance sub-directory and `manifest` at that
+  instance's `repro_manifest.json`
+- `created_at`: ISO-8601 timestamp
+
+### Per-instance manifest
+
+Each per-instance run directory (`instances/<instance>_<seed>/`) holds its own
+`repro_manifest.json` (alongside `instance.json`, the recorded MILP). Required
+fields:
+
+- `config`: the run configuration for this instance
 - `seeds`: a mapping of seed values used:
   - `python_random`: Python `random` module seed
   - `numpy`: NumPy random seed
   - `scip`: SCIP solver seed (via `randomization/randomseedshift`)
   - `torch`: PyTorch seed (when torch is available)
 - `solver_version`: the solver version string from `Model().version()` or equivalent
-- `instance_digest`: SHA-256 of the canonical MILP representation for each instance
+- `instance_digest`: SHA-256 of the canonical MILP representation
 - `time_limit_sec`: the wall-clock time limit enforced on each solve
 - `memory_limit_mb`: the memory limit
 - `tolerances`: numeric tolerances used (feasibility, optimality, equivalence checks)
@@ -27,14 +46,22 @@ All randomness is seeded and recorded. The per-kernel seed ensures deterministic
 
 ## Replay Instructions
 
-A run can be replayed from its output directory:
+A run can be replayed from its output directory. Replay operates on a single
+per-instance run directory by default, or on every instance of a top-level run
+directory with `--all`:
 
 ```bash
-# Non-strict replay (re-execute the loop, report completion)
-python -m opop.replay --run runs/smoke
+# Replay one instance (re-execute the loop, report completion)
+python -m opop.replay --run runs/smoke/instances/set_cover_8x12_0
 
-# Strict replay (re-execute and compare incumbent objective + n_accepted)
-python -m opop.replay --run runs/smoke --strict
+# Strict replay of one instance (compare incumbent objective + n_accepted)
+python -m opop.replay --run runs/smoke/instances/set_cover_8x12_0 --strict
+
+# Replay every instance of a top-level run directory
+python -m opop.replay --run runs/smoke --all
+
+# Strict replay of every instance of a top-level run directory
+python -m opop.replay --run runs/smoke --all --strict
 ```
 
 Strict replay rebuilds every Phase-1 object from the manifest (controller, proposer, analyzer, verifier, evaluator, kernel) with the recorded seeds, re-executes the loop, and asserts that the replay's incumbent objective and acceptance count match the original within tolerance. A mismatch produces a human-readable diff.

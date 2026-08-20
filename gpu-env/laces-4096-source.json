@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "purpose": "Immutable byte-source and audit manifest; no checkpoint content may be deserialized or executed.",
+  "repositories": [
+    {
+      "id": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained",
+      "revision": "2c1d07678f833f5525c8f8d225a5199bdc028bbf",
+      "cache_prefix": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained/2c1d07678f833f5525c8f8d225a5199bdc028bbf",
+      "license": "Apache-2.0",
+      "license_declaration": "Hugging Face card metadata at the pinned revision; README.md is retained as license evidence.",
+      "artifacts": [
+        {
+          "path": ".gitattributes",
+          "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361",
+          "size_bytes": 1519,
+          "categories": ["repository_metadata"]
+        },
+        {
+          "path": "README.md",
+          "sha256": "6a8402845ccaadb856aa28933a09187ff49cb454c98e14c6a4a8f3ed2ef0e5a7",
+          "size_bytes": 3190,
+          "categories": ["documentation", "license_evidence"]
+        },
+        {
+          "path": "config.yaml",
+          "sha256": "2d62db3f989ccb251a2b080499d62e8e273bb6aa1de5f89bb6f90960e125d912",
+          "size_bytes": 2239,
+          "categories": ["config", "release_config"]
+        },
+        {
+          "path": "model.pt",
+          "sha256": "e6e939e1f3e00adec95720f87b508e722201be14f011d8459c437988bc381c09",
+          "size_bytes": 1324075843,
+          "categories": ["weights", "checkpoint", "opaque_bytes"]
+        },
+        {
+          "path": "release_metadata.json",
+          "sha256": "df035c2784df24ff340c4a1351ba1efed956595690c633baae96710784e0ca0f",
+          "size_bytes": 1143,
+          "categories": ["config", "release_metadata"]
+        }
+      ]
+    },
+    {
+      "id": "RWKV/RWKV7-Goose-World3-2.9B-HF",
+      "revision": "b742a96904c69424901f2b8cf729b67863168063",
+      "cache_prefix": "RWKV/RWKV7-Goose-World3-2.9B-HF/b742a96904c69424901f2b8cf729b67863168063",
+      "license": "Apache-2.0",
+      "license_declaration": "Hugging Face card metadata at the pinned revision; README.md is retained as license evidence.",
+      "artifacts": [
+        {
+          "path": ".gitattributes",
+          "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361",
+          "size_bytes": 1519,
+          "categories": ["repository_metadata"]
+        },
+        {
+          "path": "README.md",
+          "sha256": "385fdd5d63dcef1a6d4e742d3ba128cca25c7174a145122578dd039ef733fa1d",
+          "size_bytes": 2918,
+          "categories": ["documentation", "license_evidence"]
+        },
+        {
+          "path": "__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size_bytes": 0,
+          "categories": ["modeling_code"]
+        },
+        {
+          "path": "added_tokens.json",
+          "sha256": "a349cae6cdaa680cf6fc0d2929b16f2a9edb43eb7027b2e344b1ca8063854fb9",
+          "size_bytes": 45,
+          "categories": ["tokenizer", "vocab"]
+        },
+        {
+          "path": "config.json",
+          "sha256": "08bf100980c8fe9e69d5c149fba30abc5903a57ad8e6d3166442a2efe7a25783",
+          "size_bytes": 967,
+          "categories": ["config", "model_config"]
+        },
+        {
+          "path": "generation_config.json",
+          "sha256": "da68a565446fca5a6a2af4b3088912e953965fbfa6e968019a14d7563d58d937",
+          "size_bytes": 229,
+          "categories": ["config", "generation_config"]
+        },
+        {
+          "path": "hf_rwkv_tokenizer.py",
+          "sha256": "aaca5e6a0f56d043ca1654e9dcaf906fcf3c0e03b5172863ad75060e8685a10e",
+          "size_bytes": 9420,
+          "categories": ["tokenizer", "tokenizer_code", "audit_only_code"]
+        },
+        {
+          "path": "model-00001-of-00002.safetensors",
+          "sha256": "0d02085ce601ff0aa911d5442b047f9f040496a4c0a3754cc1da001b3822399b",
+          "size_bytes": 4965315576,
+          "categories": ["weights", "safetensors_shard"]
+        },
+        {
+          "path": "model-00002-of-00002.safetensors",
+          "sha256": "c3abf5b979251acd9c6bad770fb72934b0074bf4c31f678ff8ad766ce1486b29",
+          "size_bytes": 930269032,
+          "categories": ["weights", "safetensors_shard"]
+        },
+        {
+          "path": "model.safetensors",
+          "sha256": "6ec88859364c4fe2d6b7cecd1aaa07b3f28226b9efe44f95aa411cbfb385dfc7",
+          "size_bytes": 5895568608,
+          "categories": ["weights", "safetensors_full"]
+        },
+        {
+          "path": "model.safetensors.index.json",
+          "sha256": "d83256f944260c29571d24cdb5b25750536c7c759f3cb85acc82a5ea89371fe6",
+          "size_bytes": 80590,
+          "categories": ["weights", "weight_index"]
+        },
+        {
+          "path": "modeling_rwkv7.py",
+          "sha256": "0b00599363b38aaedff9cd71519d5a0ea7c748e1d771a4d7424369f92e850a17",
+          "size_bytes": 157,
+          "categories": ["modeling_code", "audit_only_code"]
+        },
+        {
+          "path": "rwkv_vocab_v20230424.txt",
+          "sha256": "e6dee3d4e31b4d5c40ac99508ac6c701ceef4bed681bf2167ce9a908552bca89",
+          "size_bytes": 1093733,
+          "categories": ["tokenizer", "vocab"]
+        },
+        {
+          "path": "special_tokens_map.json",
+          "sha256": "1f5129a4dec00ce33e5c5cd2726c952b22a47827321eed3c518d435d4a646015",
+          "size_bytes": 173,
+          "categories": ["tokenizer", "vocab"]
+        },
+        {
+          "path": "tokenizer_config.json",
+          "sha256": "4e03aa0f5d6b1a4006a0d9e9f070f01418e734ab17c7c48f28333596d6bd5e29",
+          "size_bytes": 1101,
+          "categories": ["tokenizer", "config"]
+        }
+      ]
+    }
+  ],
+  "release_contract": {
+    "effective_rwkv_variant": "fused_rwkv7",
+    "fields": [
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "model_name", "expected": "StateDiffRWKV-2.9B-trajectory4096-pretrained"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "repo_id", "expected": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "source_path", "expected": "outputs_relay/s3a-4096-s2-align-kl-4h200-dai-20260701-highutil-v2/step_00005000/model.pt"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "checkpoint_step", "expected": 5000},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "model_pt_size_bytes", "expected": 1324075843},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "model_pt_sha256", "expected": "e6e939e1f3e00adec95720f87b508e722201be14f011d8459c437988bc381c09"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "backbone", "expected": "RWKV/RWKV7-Goose-World3-2.9B-HF"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "context_tokens", "expected": 4096},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "trajectory_layout", "expected": "64 x 64"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "trajectory_chunk_size", "expected": 64},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "trajectory_horizon", "expected": 64},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "trajectory_s1_mode", "expected": "rwkv"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "trajectory_denoiser_type", "expected": "birwkv"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "trajectory_state_blend", "expected": 0.5},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "objective", "expected": "DDPM S2 with decoded-logit KL alignment (s2_align_loss_weight=0.01)"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "sft", "expected": false},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "training_data", "expected": "preprocessed_data/fineweb_4096_packed_full"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "recorded_eval.protocol", "expected": "CoLA-style generate-then-match MMLU proxy, 200 samples, cfg_scale=1"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "recorded_eval.evidence_path", "expected": "baseline/Cola-DLM/eval_output/tasks_s3a_dai_v2_step5000_mmlu200_cfg1/accuracy_summary.csv"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "recorded_eval.mmlu", "expected": 43.5},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "recorded_eval.average", "expected": 43.5},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:release_metadata.json", "format": "json", "path": "release_date_utc", "expected": "2026-07-03"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "data.max_length", "expected": 4096},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.rwkv_name", "expected": "RWKV/RWKV7-Goose-World3-2.9B-HF"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.latent_dim", "expected": 32},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.n_basis", "expected": 32},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.trajectory_mode", "expected": true},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.trajectory_chunk_size", "expected": 64},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.trajectory_horizon", "expected": 64},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.trajectory_s1_mode", "expected": "rwkv"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.trajectory_denoiser_type", "expected": "birwkv"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.trajectory_state_blend", "expected": 0.5},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "model.latent_rwkv_variant", "default": "fused_rwkv7", "expected": "fused_rwkv7"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "training.dtype", "expected": "bf16"},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "training.stage", "expected": 2},
+      {"artifact": "SII-Jiaquan/StateDiffRWKV-2.9B-trajectory4096-pretrained:config.yaml", "format": "yaml_scalar", "path": "training.gen_type", "expected": "ddpm"},
+      {"artifact": "RWKV/RWKV7-Goose-World3-2.9B-HF:config.json", "format": "json", "path": "model_type", "expected": "rwkv7"},
+      {"artifact": "RWKV/RWKV7-Goose-World3-2.9B-HF:config.json", "format": "json", "path": "auto_map.AutoModelForCausalLM", "expected": "modeling_rwkv7.RWKV7ForCausalLM"},
+      {"artifact": "RWKV/RWKV7-Goose-World3-2.9B-HF:config.json", "format": "json", "path": "hidden_size", "expected": 2560},
+      {"artifact": "RWKV/RWKV7-Goose-World3-2.9B-HF:config.json", "format": "json", "path": "num_hidden_layers", "expected": 32},
+      {"artifact": "RWKV/RWKV7-Goose-World3-2.9B-HF:config.json", "format": "json", "path": "head_dim", "expected": 64},
+      {"artifact": "RWKV/RWKV7-Goose-World3-2.9B-HF:config.json", "format": "json", "path": "vocab_size", "expected": 65536}
+    ]
+  },
+  "static_code_inventory": [
+    {"repository": "RWKV/RWKV7-Goose-World3-2.9B-HF", "revision": "b742a96904c69424901f2b8cf729b67863168063", "path": "__init__.py", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "size_bytes": 0, "execution_policy": "audit_only_never_import"},
+    {"repository": "RWKV/RWKV7-Goose-World3-2.9B-HF", "revision": "b742a96904c69424901f2b8cf729b67863168063", "path": "modeling_rwkv7.py", "sha256": "0b00599363b38aaedff9cd71519d5a0ea7c748e1d771a4d7424369f92e850a17", "size_bytes": 157, "execution_policy": "audit_only_never_import"},
+    {"repository": "RWKV/RWKV7-Goose-World3-2.9B-HF", "revision": "b742a96904c69424901f2b8cf729b67863168063", "path": "hf_rwkv_tokenizer.py", "sha256": "aaca5e6a0f56d043ca1654e9dcaf906fcf3c0e03b5172863ad75060e8685a10e", "size_bytes": 9420, "execution_policy": "audit_only_never_import"}
+  ],
+  "migration_map": [
+    {"kind": "checkpoint_key_prefix", "source": "trajectory_dit.", "target": "trajectory_denoiser.", "source_reference": "LACES/migrate_checkpoint.py:30", "apply_during_audit": false},
+    {"kind": "checkpoint_key_prefix", "source": "latent_dit.", "target": "latent_denoiser.", "source_reference": "LACES/migrate_checkpoint.py:31", "apply_during_audit": false},
+    {"kind": "release_config_default", "source": "model.latent_rwkv_variant absent", "target": "fused_rwkv7", "source_reference": "LACES/model.py:64", "apply_during_audit": "compare_effective_value_only"},
+    {"kind": "release_config_alias", "source": "model.trajectory_denoiser_type=dit", "target": "transformer", "source_reference": "LACES/model.py:849", "apply_during_audit": false}
+  ]
+}

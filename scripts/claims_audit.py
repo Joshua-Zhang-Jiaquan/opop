@@ -173,18 +173,16 @@ def _verify_thesis_claims(
     issues: list[dict[str, Any]] = []
 
     if thesis_report is None:
-        # If no thesis report, thesis-related claims are noted but do NOT cause failure.
-        # Only real issues (overclaims, dev_in_headline) should fail.
+        # Fail-closed: without a thesis report, no claim can be verified against
+        # artifacts. Every detected claim is a hard failure, not an informational
+        # note, so an unbacked paper can never be certified.
         for claim in claims:
-            for key_name in _THESIS_KEYS:
-                if key_name.lower() in claim["sentence"].lower():
-                    issues.append({
-                        "type": "info_no_thesis_report",
-                        "claim": claim["sentence"],
-                        "line": claim["line"],
-                        "detail": "Thesis claim found but no thesis_report.json loaded (informational)",
-                    })
-                    break
+            issues.append({
+                "type": "missing_thesis_report",
+                "claim": claim["sentence"],
+                "line": claim["line"],
+                "detail": "Claim found but no thesis_report.json is available to verify it",
+            })
         return issues
 
     for claim in claims:
@@ -313,6 +311,52 @@ def _check_data_provenance(text: str, thesis_report: dict[str, Any] | None) -> l
                 ),
             })
 
+    return issues
+
+
+# ---------------------------------------------------------------------------
+# Test-count claim audit (environment-dependent counts must be marked stale)
+# ---------------------------------------------------------------------------
+
+_TEST_COUNT_RE = re.compile(r"\b\d+\s+(?:passed|skipped|collected|failed)\b", re.IGNORECASE)
+
+
+def _find_test_count_claims(text: str) -> list[dict[str, Any]]:
+    """Find test-count claims (e.g. ``782 passed, 11 skipped``) in markdown.
+
+    A claim on a line that marks it as needing regeneration (contains
+    ``regenerate``) is considered acknowledged and is not reported.
+    """
+    claims: list[dict[str, Any]] = []
+    for lineno, line in enumerate(text.split("\n"), start=1):
+        if "regenerate" in line.lower():
+            continue
+        for match in _TEST_COUNT_RE.finditer(line):
+            claims.append({"line": lineno, "claim": match.group(0), "context": line.strip()})
+    return claims
+
+
+def audit_test_count_claims(md_path: Path) -> list[dict[str, Any]]:
+    """Audit a markdown file for stale test-count claims.
+
+    Test counts are environment-dependent (network-gated downloads, optional
+    deps), so any specific count must be marked as needing regeneration or
+    removed. Returns an issue for each unacknowledged test-count claim.
+    """
+    if not md_path.is_file():
+        return []
+    text = md_path.read_text(encoding="utf-8")
+    issues: list[dict[str, Any]] = []
+    for claim in _find_test_count_claims(text):
+        issues.append({
+            "type": "stale_test_count",
+            "claim": claim["claim"],
+            "line": claim["line"],
+            "detail": (
+                f"Test-count claim '{claim['claim']}' is environment-dependent; "
+                "mark it as needing regeneration or remove it"
+            ),
+        })
     return issues
 
 
@@ -452,11 +496,30 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print detailed claim detection output",
     )
+    parser.add_argument(
+        "--check-test-counts",
+        action="store_true",
+        help=(
+            "Audit the given file for stale test-count claims instead of thesis "
+            "claims (test counts are environment-dependent and must be marked as "
+            "needing regeneration)"
+        ),
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+
+    if args.check_test_counts:
+        issues = audit_test_count_claims(args.paper)
+        if issues:
+            print(f"TEST-COUNT AUDIT: FAIL ({len(issues)} stale test-count claim(s))")
+            for i, issue in enumerate(issues):
+                print(f"  [{i + 1}] line {issue['line']}: {issue['detail']}")
+            return 1
+        print("TEST-COUNT AUDIT: PASS (no stale test-count claims)")
+        return 0
 
     issues, summary = audit_paper(
         args.paper,

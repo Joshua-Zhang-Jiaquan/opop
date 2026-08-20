@@ -29,6 +29,7 @@ import importlib.util
 import json
 import math
 import random
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -40,7 +41,12 @@ from opop.controller.encoder import default_phase1_space
 from opop.evaluator import evaluate
 from opop.model.state import ProblemState
 from opop.orchestrator.loop import run_loop
-from opop.orchestrator.repro import config_from_dict, load_manifest, read_instance
+from opop.orchestrator.repro import (
+    MANIFEST_FILENAME,
+    config_from_dict,
+    load_manifest,
+    read_instance,
+)
 from opop.proposer.api import propose
 from opop.solver.scip import ScipKernel
 from opop.verify.gate import verify_delta
@@ -48,7 +54,7 @@ from opop.verify.gate import verify_delta
 if TYPE_CHECKING:
     from opop.orchestrator.result import RunResult
 
-__all__ = ["OBJECTIVE_TOLERANCE", "ReplayError", "main", "replay_run", "set_seeds"]
+__all__ = ["OBJECTIVE_TOLERANCE", "ReplayError", "main", "replay_all", "replay_run", "set_seeds"]
 
 #: Objective-equality tolerance for the strict reproduction check.
 OBJECTIVE_TOLERANCE: float = 1e-9
@@ -242,11 +248,57 @@ def replay_run(run_dir: str | Path, *, strict: bool = False) -> int:
     return 0
 
 
+def replay_all(run_dir: str | Path, *, strict: bool = False) -> int:
+    """Replay every instance recorded in a top-level run directory.
+
+    A top-level run directory (e.g. ``runs/smoke``) holds a
+    ``repro_manifest.json`` with an ``instances`` list; each entry's ``run_dir``
+    points at a per-instance sub-directory that itself contains a
+    ``repro_manifest.json`` + ``instance.json``. This replays each instance and
+    returns ``0`` only when every instance replays successfully (``1`` otherwise).
+    """
+    run_path = Path(run_dir)
+    manifest = _load_json(run_path / MANIFEST_FILENAME)
+    if not isinstance(manifest, dict):
+        raise ReplayError(f"top-level manifest not found: {run_path / MANIFEST_FILENAME}")
+    instances = manifest.get("instances")
+    if not isinstance(instances, list) or not instances:
+        raise ReplayError(f"top-level manifest has no instances list: {run_path}")
+
+    n_ok = 0
+    n_fail = 0
+    for entry in instances:
+        if not isinstance(entry, dict):
+            continue
+        inst_run_dir = entry.get("run_dir")
+        if not isinstance(inst_run_dir, str):
+            continue
+        inst_path = run_path / inst_run_dir
+        try:
+            code = replay_run(inst_path, strict=strict)
+        except ReplayError as exc:
+            print(f"replay failed for {inst_path}: {exc}", file=sys.stderr)
+            n_fail += 1
+            continue
+        if code == 0:
+            n_ok += 1
+        else:
+            n_fail += 1
+
+    print(f"replay_all: {n_ok} reproduced, {n_fail} failed")
+    return 0 if n_fail == 0 else 1
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
-    """Parse ``--run`` / ``--strict`` and replay the run; return an exit code."""
+    """Parse ``--run`` / ``--strict`` / ``--all`` and replay; return an exit code.
+
+    By default ``--run`` points at a single per-instance run directory
+    (``repro_manifest.json`` + ``instance.json``). With ``--all``, ``--run`` is a
+    top-level run directory whose manifest lists every instance; each is replayed.
+    """
     parser = argparse.ArgumentParser(
         prog="opop.replay",
         description="Re-execute a recorded Phase-1 closed loop from its manifest.",
@@ -255,14 +307,21 @@ def main(argv: list[str] | None = None) -> int:
         "--run",
         required=True,
         type=Path,
-        help="run directory containing repro_manifest.json + instance.json",
+        help="run directory containing repro_manifest.json (+ instance.json, unless --all)",
     )
     parser.add_argument(
         "--strict",
         action="store_true",
         help="verify the replay reproduces the original incumbent + n_accepted",
     )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="treat --run as a top-level run dir and replay every listed instance",
+    )
     args = parser.parse_args(argv)
+    if args.all:
+        return replay_all(args.run, strict=args.strict)
     return replay_run(args.run, strict=args.strict)
 
 

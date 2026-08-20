@@ -27,7 +27,7 @@ an ``ok`` ``cell_done.json`` marker is skipped), writes per-cell artifacts under
 
 ``python -m opop.experiments.driver --out runs/matrix --split dev --instances 2
 --ablations full_opop params_only scip_default --seeds 0 1 --time-limits 5`` runs a
-small offline sweep over the synthetic dev set.
+small offline sweep over the registry-materialised dev set.
 """
 
 from __future__ import annotations
@@ -35,13 +35,16 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, final
 
-from opop.bench.sources.phase1_set import REGISTRY_PATH, get_phase1_instances
+from opop.bench.cost import COST_FIELDS, empty_cost
+from opop.bench.materialize import materialize_split
+from opop.bench.sources.phase1_set import REGISTRY_PATH
 from opop.config import BudgetConfig, RunConfig, load_config
 from opop.experiments.audit_gate import assert_can_run_split
+from opop.experiments.fairness import FairnessError, assert_tunable_split
 from opop.experiments.matrix import (
     CANONICAL_ABLATIONS,
     ExperimentMatrix,
@@ -76,11 +79,17 @@ __all__ = [
 MEMORY_LIMIT_MB: int = 4096
 
 #: The consolidated ``results.parquet`` columns the driver emits for every cell.
+#: Carries the full per-row cost breakdown (:data:`opop.bench.cost.COST_FIELDS`)
+#: plus solve-count / split / problem-type attribution so downstream thesis
+#: evaluation (T2 solve counts, cost honesty ``total >= solver``) never has to
+#: guess a missing field.
 MATRIX_RESULT_COLUMNS: tuple[str, ...] = (
     "instance_id",
     "method",
     "ablation",
     "seed",
+    "split",
+    "problem_type",
     "time_limit",
     "primal_integral",
     "gap",
@@ -88,6 +97,9 @@ MATRIX_RESULT_COLUMNS: tuple[str, ...] = (
     "solved",
     "censored",
     "n_accepted",
+    "n_solves",
+    "n_llm_calls",
+    *COST_FIELDS,
 )
 
 #: Placeholder ``method`` factor used when building a matrix from factor lists
@@ -101,6 +113,10 @@ _METHOD_BY_ABLATION: dict[str, str] = {
     "analyzer_cuts_only": "opop-analyzer-cuts-only",
     "params_plus_cuts": "opop-params-plus-cuts",
     "full_opop": "opop",
+    "smac_tuned": "scip-smac",
+    "modeling_agent_only": "modeling-agent",
+    "matheuristic": "matheuristic",
+    "llm_enhanced": "llm-heuristic",
     "S0": "opop-s0",
     "S1": "opop-s1",
     "S2": "opop-s2",
@@ -122,9 +138,19 @@ _STAGE_BY_ABLATION: dict[str, Stage] = {
 #: Ablations routed through the opop closed loop (``run_loop``).
 _OPOP_LOOP_ABLATIONS: frozenset[str] = frozenset(_STAGE_BY_ABLATION) | {"analyzer_cuts_only"}
 
+#: Ablations that require an LLM client (refused loudly when none is provided —
+#: never silently replaced by a rule-based fallback, which would contaminate the
+#: baseline comparison).
+_LLM_ABLATIONS: frozenset[str] = frozenset({"modeling_agent_only", "llm_enhanced"})
+
+#: Ablations that tune solver hyper-parameters on the instances (forbidden on
+#: held-out splits — that would leak test/ood information into the search).
+_TUNING_ABLATIONS: frozenset[str] = frozenset({"smac_tuned"})
+
 #: Every ablation the driver knows how to run.
 _KNOWN_ABLATIONS: frozenset[str] = (
-    frozenset({"scip_default", "params_only"}) | _OPOP_LOOP_ABLATIONS
+    frozenset({"scip_default", "params_only"}) | _OPOP_LOOP_ABLATIONS | _LLM_ABLATIONS
+    | _TUNING_ABLATIONS | {"matheuristic"}
 )
 
 
@@ -179,13 +205,82 @@ def _proposer_for(ablation: str) -> Proposer:
 # ---------------------------------------------------------------------------
 # Row assembly
 # ---------------------------------------------------------------------------
-def _matrix_row(cell: MatrixCell, method: str, base: dict[str, Any]) -> dict[str, object]:
-    """Normalise a runner's row ``base`` to the canonical matrix-row schema."""
-    return {
+#: Cost columns that are integer counts (the rest are float seconds / USD).
+_INT_COST_FIELDS: frozenset[str] = frozenset({"llm_tokens_in", "llm_tokens_out"})
+
+
+def _book_solver_time(base: dict[str, Any]) -> None:
+    """Book a runner's ``solver_time_sec`` as the row's solver / total wall time.
+
+    The :mod:`opop.experiments.baselines` runners report a single solver-time
+    figure with no per-phase breakdown; booking it as both ``solver_wall_time``
+    and ``total_wall_time`` keeps the ``total >= solver`` cost-honesty invariant
+    true for those rows (their non-solver overhead is genuinely unmeasured).
+    """
+    solver_t = float(base.get("solver_time_sec", base.get("time", 0.0)))
+    base.setdefault("solver_wall_time", solver_t)
+    base.setdefault("total_wall_time", solver_t)
+
+
+def _opop_cell_attribution(cell_dir: Path) -> dict[str, Any]:
+    """Read an opop-loop cell's honest cost + solve count from its own artifacts.
+
+    ``cost_run_total`` (the loop's authoritative per-phase cost) comes from
+    ``result.json``; ``n_solves`` counts the cell's solve-evaluation events
+    (each carries a ``solver_wall_time``), so thesis T2's sample-efficiency
+    comparison reads real solve counts rather than a fabricated column.
+    """
+    attribution: dict[str, Any] = {**empty_cost(), "n_solves": 0}
+    result_path = cell_dir / "result.json"
+    if result_path.is_file():
+        try:
+            raw: Any = json.loads(result_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = None
+        if isinstance(raw, dict):
+            block = raw.get("cost_run_total")
+            if isinstance(block, dict):
+                for key in COST_FIELDS:
+                    if key in block:
+                        attribution[key] = block[key]
+    events_path = cell_dir / "events.jsonl"
+    if events_path.is_file():
+        n_solves = 0
+        for line in events_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and "solver_wall_time" in event:
+                n_solves += 1
+        attribution["n_solves"] = n_solves
+    return attribution
+
+
+def _matrix_row(
+    cell: MatrixCell,
+    method: str,
+    base: dict[str, Any],
+    *,
+    split: str = "",
+    problem_type: str = "MILP",
+) -> dict[str, object]:
+    """Normalise a runner's row ``base`` to the canonical matrix-row schema.
+
+    Fills the split / problem-type attribution, the solve / LLM-call counts, and
+    the full per-row cost breakdown, enforcing the cost-honesty invariants: every
+    cost is finite and ``>= 0``, and ``total_wall_time >= solver_wall_time`` (a
+    compute-efficiency claim must never rest on solver-only time).
+    """
+    row: dict[str, object] = {
         "instance_id": cell.instance_id,
         "method": method,
         "ablation": str(cell.ablation),
         "seed": int(cell.seed),
+        "split": split,
+        "problem_type": problem_type,
         "time_limit": float(cell.time_limit),
         "primal_integral": float(base.get("primal_integral", float("nan"))),
         "gap": float(base.get("gap", 1.0)),
@@ -193,7 +288,25 @@ def _matrix_row(cell: MatrixCell, method: str, base: dict[str, Any]) -> dict[str
         "solved": bool(base.get("solved", False)),
         "censored": bool(base.get("censored", False)),
         "n_accepted": int(base.get("n_accepted", 0)),
+        "n_solves": int(base.get("n_solves", 0)),
+        "n_llm_calls": int(base.get("n_llm_calls", 0)),
     }
+    solver_wall = 0.0
+    total_wall = 0.0
+    for field_name in COST_FIELDS:
+        value = base.get(field_name, 0)
+        if field_name in _INT_COST_FIELDS:
+            row[field_name] = max(0, int(value))
+            continue
+        coerced = max(0.0, float(value))
+        row[field_name] = coerced
+        if field_name == "solver_wall_time":
+            solver_wall = coerced
+        elif field_name == "total_wall_time":
+            total_wall = coerced
+    if total_wall < solver_wall:
+        row["total_wall_time"] = solver_wall
+    return row
 
 
 def _opop_metrics(result: RunResult, time_limit: float) -> dict[str, Any]:
@@ -221,14 +334,37 @@ def _opop_metrics(result: RunResult, time_limit: float) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Artifact aggregation (mirrors opop.run._append_events / _collect_verification)
 # ---------------------------------------------------------------------------
-def _append_events(cell_events: Path, top_events: Path) -> None:
-    """Append a cell's ``events.jsonl`` rows onto the top-level journal."""
+def _tag_event(line: str, cell: MatrixCell, split: str) -> str:
+    """Tag one event JSON line with its method / seed / split / instance attribution.
+
+    The closed-loop journal is not method-tagged at the source, so the matrix
+    driver stamps the attribution when aggregating; this is what lets thesis T2
+    count solves per ``(instance_id, seed, method)`` from the top-level journal.
+    Non-JSON lines pass through untouched.
+    """
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return line
+    if not isinstance(event, dict):
+        return line
+    record: dict[str, Any] = event
+    record.setdefault("method", _METHOD_BY_ABLATION.get(str(cell.ablation), cell.method))
+    record.setdefault("ablation", str(cell.ablation))
+    record.setdefault("seed", int(cell.seed))
+    record.setdefault("split", split)
+    record.setdefault("instance_id", cell.instance_id)
+    return json.dumps(record, sort_keys=True)
+
+
+def _append_events(cell_events: Path, top_events: Path, *, cell: MatrixCell, split: str) -> None:
+    """Append a cell's ``events.jsonl`` rows onto the top-level journal (tagged)."""
     if not cell_events.is_file():
         return
     with top_events.open("a", encoding="utf-8") as out:
         for line in cell_events.read_text(encoding="utf-8").splitlines():
             if line.strip():
-                out.write(line + "\n")
+                out.write(_tag_event(line, cell, split) + "\n")
 
 
 def _collect_verification(cell_dir: Path, top_verification: Path, prefix: str) -> int:
@@ -262,6 +398,11 @@ class MatrixDriver:
         registry_path: Registry whose lock must be sealed.
         instances: Optional pre-materialised ``{instance_id: MILP}`` (skips the
             internal materialisation).
+        allow_download: Allow registry loaders to download uncached network
+            instances during materialisation (default off: offline-safe).
+        llm: Optional LLM client for the LLM-dependent baseline ablations
+            (``modeling_agent_only`` / ``llm_enhanced``); those ablations are
+            refused loudly when it is ``None``.
     """
 
     def __init__(
@@ -276,6 +417,8 @@ class MatrixDriver:
         one_shot_final: bool = False,
         registry_path: str | Path = REGISTRY_PATH,
         instances: dict[str, Any] | None = None,
+        allow_download: bool = False,
+        llm: LLMClient | None = None,
     ) -> None:
         self.matrix = matrix
         self.out_dir = Path(out_dir)
@@ -286,6 +429,9 @@ class MatrixDriver:
         self.one_shot_final = one_shot_final
         self.registry_path = registry_path
         self._instances = instances
+        self.allow_download = bool(allow_download)
+        self.llm = llm
+        self._problem_types: dict[str, str] = {}
 
     def run(self) -> Path:
         """Run the matrix; return the path to ``results.parquet`` (or the plan)."""
@@ -294,12 +440,14 @@ class MatrixDriver:
         )
         cells = self.matrix.expand()
         self._validate_ablations(cells)
+        self._assert_fair(cells)
         self.out_dir.mkdir(parents=True, exist_ok=True)
 
         runner = runner_for(self.runner_kind)
         if self.runner_kind == "dry-run":
             return self._write_plan(runner.submit_jobs(cells))
 
+        self._require_llm(cells)
         by_id = self._instances if self._instances is not None else self._materialize()
         self._validate_instances(cells, by_id)
         runner.submit_jobs(cells, work_fn=self._make_work_fn(by_id), out_dir=self.out_dir)
@@ -314,11 +462,70 @@ class MatrixDriver:
                 f"unknown ablation(s) {unknown}; known: {sorted(_KNOWN_ABLATIONS)}"
             )
 
+    def _assert_fair(self, cells: Sequence[MatrixCell]) -> None:
+        """Fairness guard: identical budgets per method; no tuning on held-out.
+
+        Every ablation must run under the SAME seeds and per-solve time limits
+        (the matrix factors guarantee this for a well-formed sweep; this check
+        fails closed on any hand-built unequal budget), and any hyper-parameter
+        TUNING ablation is refused on a held-out split (test/ood leakage).
+        """
+        ablations = sorted({str(c.ablation) for c in cells})
+        if _TUNING_ABLATIONS & set(ablations):
+            assert_tunable_split(self.split)
+        per_ablation: dict[str, tuple[tuple[int, ...], tuple[float, ...]]] = {}
+        for ablation in ablations:
+            ab_cells = [c for c in cells if str(c.ablation) == ablation]
+            per_ablation[ablation] = (
+                tuple(sorted({int(c.seed) for c in ab_cells})),
+                tuple(sorted({float(c.time_limit) for c in ab_cells})),
+            )
+        reference = per_ablation[ablations[0]]
+        for ablation, budget in per_ablation.items():
+            if budget != reference:
+                raise FairnessError(
+                    f"ablation {ablation!r} runs under a different budget "
+                    f"(seeds={budget[0]}, time_limits={budget[1]}) than "
+                    f"{ablations[0]!r} (seeds={reference[0]}, time_limits={reference[1]})"
+                )
+
+    def _require_llm(self, cells: Sequence[MatrixCell]) -> None:
+        """Refuse LLM-dependent ablations when no LLM client was provided.
+
+        Loud refusal (never a silent rule-based fallback) keeps the baseline
+        comparison free of fallback contamination.
+        """
+        wanted = sorted(_LLM_ABLATIONS & {str(c.ablation) for c in cells})
+        if wanted and self.llm is None:
+            raise MatrixDriverError(
+                f"LLM-dependent ablation(s) {wanted} require an LLM client, but "
+                "llm=None; refusing to substitute a rule-based fallback "
+                "(that would contaminate the baseline comparison)"
+            )
+
     def _materialize(self) -> dict[str, Any]:
-        instances = get_phase1_instances(self.split, sources=("synthetic",))
-        if not instances:
-            raise MatrixDriverError(f"no synthetic instances for split {self.split!r}")
-        return {ir.name: ir for ir in instances}
+        report = materialize_split(
+            self.split,
+            one_shot_final=self.one_shot_final,
+            registry_path=self.registry_path,
+            allow_download=self.allow_download,
+        )
+        by_id = report.by_id
+        if not by_id:
+            raise MatrixDriverError(
+                f"no materialisable instances for split {self.split!r} "
+                f"({len(report.blocked)} blocked)"
+            )
+        self._problem_types = {m.instance_id: m.problem_type for m in report.instances}
+        return by_id
+
+    def _problem_type_for(self, instance_id: str) -> str:
+        """Return the registry problem-type tag for ``instance_id`` (MILP default)."""
+        return self._problem_types.get(instance_id, "MILP")
+
+    def _attribution(self, cell: MatrixCell) -> dict[str, str]:
+        """Return the split / problem-type attribution kwargs for a row."""
+        return {"split": self.split, "problem_type": self._problem_type_for(cell.instance_id)}
 
     @staticmethod
     def _validate_instances(cells: Sequence[MatrixCell], by_id: dict[str, Any]) -> None:
@@ -340,6 +547,14 @@ class MatrixDriver:
             return self._scip_default_row(ir, cell)
         if ablation == "params_only":
             return self._params_only_row(ir, cell)
+        if ablation == "smac_tuned":
+            return self._smac_tuned_row(ir, cell)
+        if ablation == "modeling_agent_only":
+            return self._modeling_agent_row(ir, cell)
+        if ablation == "matheuristic":
+            return self._matheuristic_row(ir, cell)
+        if ablation == "llm_enhanced":
+            return self._llm_enhanced_row(ir, cell)
         if ablation in _OPOP_LOOP_ABLATIONS:
             return self._opop_loop_row(ir, cell, ablation)
         raise ValueError(f"unknown ablation {ablation!r}")
@@ -352,7 +567,8 @@ class MatrixDriver:
         base = runner.solve_one(
             ir, int(cell.seed), trials=1, time_limit=float(cell.time_limit)
         )
-        return _matrix_row(cell, "scip-default", base)
+        _book_solver_time(base)
+        return _matrix_row(cell, "scip-default", base, **self._attribution(cell))
 
     def _params_only_row(self, ir: Any, cell: MatrixCell) -> dict[str, object]:
         from opop.experiments.baselines_34 import run_params_only_baseline
@@ -365,7 +581,61 @@ class MatrixDriver:
             out_dir=cell_out_dir(cell, self.out_dir),
             memory_limit_mb=self.memory_limit_mb,
         )
-        return _matrix_row(cell, outcome.method, outcome.to_row())
+        return _matrix_row(cell, outcome.method, outcome.to_row(), **self._attribution(cell))
+
+    def _smac_tuned_row(self, ir: Any, cell: MatrixCell) -> dict[str, object]:
+        from opop.experiments.baselines import SMACTunedRunner
+        from opop.solver.scip import ScipKernel
+
+        runner = SMACTunedRunner(
+            ScipKernel(), method_name="scip-smac", memory_limit_mb=self.memory_limit_mb
+        )
+        base = runner.solve_one(
+            ir, int(cell.seed), trials=self.trials, time_limit=float(cell.time_limit)
+        )
+        _book_solver_time(base)
+        return _matrix_row(cell, "scip-smac", base, **self._attribution(cell))
+
+    def _modeling_agent_row(self, ir: Any, cell: MatrixCell) -> dict[str, object]:
+        from opop.experiments.baselines_34 import run_modeling_agent_baseline
+
+        if self.llm is None:
+            raise MatrixDriverError("modeling_agent_only requires an LLM client")
+        outcome = run_modeling_agent_baseline(
+            ir,
+            self.llm,
+            seed=int(cell.seed),
+            time_limit=float(cell.time_limit),
+            memory_limit_mb=self.memory_limit_mb,
+        )
+        return _matrix_row(cell, outcome.method, outcome.to_row(), **self._attribution(cell))
+
+    def _matheuristic_row(self, ir: Any, cell: MatrixCell) -> dict[str, object]:
+        from opop.experiments.baselines_56 import run_matheuristic_baseline
+        from opop.experiments.heuristic_selector import DEFAULT_HEURISTIC
+
+        outcome = run_matheuristic_baseline(
+            ir,
+            DEFAULT_HEURISTIC,
+            seed=int(cell.seed),
+            time_limit=float(cell.time_limit),
+            memory_limit_mb=self.memory_limit_mb,
+        )
+        return _matrix_row(cell, outcome.method, outcome.to_row(), **self._attribution(cell))
+
+    def _llm_enhanced_row(self, ir: Any, cell: MatrixCell) -> dict[str, object]:
+        from opop.experiments.baselines_56 import run_llm_enhanced_baseline
+
+        if self.llm is None:
+            raise MatrixDriverError("llm_enhanced requires an LLM client")
+        outcome = run_llm_enhanced_baseline(
+            ir,
+            self.llm,
+            seed=int(cell.seed),
+            time_limit=float(cell.time_limit),
+            memory_limit_mb=self.memory_limit_mb,
+        )
+        return _matrix_row(cell, outcome.method, outcome.to_row(), **self._attribution(cell))
 
     def _opop_loop_row(self, ir: Any, cell: MatrixCell, ablation: str) -> dict[str, object]:
         from opop.analyzer.api import analyze
@@ -390,6 +660,7 @@ class MatrixDriver:
         config = RunConfig(
             seeds=[seed], budget=BudgetConfig(trials=n_trials, time_limit_sec=time_limit)
         )
+        cell_dir = cell_out_dir(cell, self.out_dir)
         result = run_loop(
             state,
             config,
@@ -399,12 +670,14 @@ class MatrixDriver:
             verifier=verify_delta,
             evaluator=evaluate,
             controller=controller,
-            out_dir=cell_out_dir(cell, self.out_dir),
+            out_dir=cell_dir,
             reference_optimum=None,
             memory_limit_mb=self.memory_limit_mb,
             instance_id=ir.name,
         )
-        return _matrix_row(cell, _method_for(ablation), _opop_metrics(result, time_limit))
+        base = _opop_metrics(result, time_limit)
+        base.update(_opop_cell_attribution(cell_dir))
+        return _matrix_row(cell, _method_for(ablation), base, **self._attribution(cell))
 
     # -- consolidation ------------------------------------------------------
     def _write_plan(self, jobs: Sequence[Job]) -> Path:
@@ -458,7 +731,7 @@ class MatrixDriver:
         top_verification = self.out_dir / "verification"
         for cell in cells:
             cdir = cell_out_dir(cell, self.out_dir)
-            _append_events(cdir / "events.jsonl", top_events)
+            _append_events(cdir / "events.jsonl", top_events, cell=cell, split=self.split)
             _collect_verification(cdir, top_verification, cell.slug)
 
     def _write_manifest(
@@ -481,7 +754,7 @@ class MatrixDriver:
             "n_rows": n_rows,
             "results": results_path.name,
             "status": status.to_dict(),
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(UTC).isoformat(),
         }
         (self.out_dir / "repro_manifest.json").write_text(
             json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -511,20 +784,33 @@ def run_matrix(
     one_shot_final: bool = False,
     memory_limit_mb: int = MEMORY_LIMIT_MB,
     registry_path: str | Path = REGISTRY_PATH,
+    allow_download: bool = False,
+    llm: LLMClient | None = None,
 ) -> Path:
-    """Build a matrix over the synthetic ``split`` instances and run it.
+    """Build a matrix over the registry-materialised ``split`` instances and run it.
 
     Gates the split FIRST (so a held-out split is blocked before any
-    materialisation), materialises the first ``instance_limit`` synthetic
-    instances, builds an :class:`ExperimentMatrix` over them, and runs a
+    materialisation), materialises the first ``instance_limit`` instances via the
+    registry-driven loader dispatch (every registered source; uncached network
+    instances are declared blocked and skipped when ``allow_download`` is false),
+    builds an :class:`ExperimentMatrix` over them, and runs a
     :class:`MatrixDriver`. Returns the consolidated ``results.parquet`` path (or
     the plan path for ``runner_kind="dry-run"``).
     """
     assert_can_run_split(split, registry_path=registry_path, one_shot_final=one_shot_final)
-    materialized = get_phase1_instances(split, sources=("synthetic",))[: max(0, int(instance_limit))]
+    report = materialize_split(
+        split,
+        one_shot_final=one_shot_final,
+        registry_path=registry_path,
+        allow_download=allow_download,
+    )
+    materialized = list(report.instances)[: max(0, int(instance_limit))]
     if not materialized:
-        raise MatrixDriverError(f"no synthetic instances for split {split!r}")
-    by_id = {ir.name: ir for ir in materialized}
+        raise MatrixDriverError(
+            f"no materialisable instances for split {split!r} "
+            f"({len(report.blocked)} blocked)"
+        )
+    by_id = {m.instance_id: m.ir for m in materialized}
     matrix = ExperimentMatrix(
         instances=tuple(by_id),
         methods=(_MATRIX_METHOD,),
@@ -542,6 +828,8 @@ def run_matrix(
         one_shot_final=one_shot_final,
         registry_path=registry_path,
         instances=by_id,
+        allow_download=allow_download,
+        llm=llm,
     )
     return driver.run()
 
@@ -549,7 +837,7 @@ def run_matrix(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="opop.experiments.driver",
-        description="Run the OPOP experiment matrix (ablation sweep) on the synthetic dev set.",
+        description="Run the OPOP experiment matrix (ablation sweep) on a registry split.",
     )
     parser.add_argument("--config", type=Path, default=None, help="run config (.yaml/.json)")
     parser.add_argument("--out", required=True, type=Path, help="output run directory")
@@ -562,6 +850,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--runner", default="local", help="runner kind (local / dry-run)")
     parser.add_argument(
         "--one-shot-final", action="store_true", help="permit a held-out split (final eval)"
+    )
+    parser.add_argument(
+        "--allow-download",
+        action="store_true",
+        help="let registry loaders fetch uncached network instances",
     )
     return parser
 
@@ -598,6 +891,7 @@ def main(argv: list[str] | None = None) -> int:
         trials=trials,
         runner_kind=args.runner,
         one_shot_final=args.one_shot_final,
+        allow_download=args.allow_download,
     )
     print(f"matrix driver: wrote {path}")
     return 0

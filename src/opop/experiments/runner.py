@@ -24,28 +24,38 @@ work is entirely the caller's ``work_fn``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import hashlib
+import json
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, final, runtime_checkable
+from typing import Any, Protocol, final, runtime_checkable
 
 from opop.experiments.matrix import (
     ExperimentMatrix,
     MatrixCell,
     as_cells,
+    cell_out_dir,
     is_cell_done,
     write_cell_marker,
 )
 
 __all__ = [
+    "RECEIPT_NAME",
     "SUPPORTED_RUNNERS",
+    "ClusterResource",
+    "ClusterSubmitError",
+    "ConfirmationRequiredError",
     "DryRunRunner",
     "Job",
     "LocalRunner",
     "QzRunner",
+    "ReceiptMismatchError",
     "Runner",
     "SlurmRunner",
     "WorkFn",
+    "cell_payload",
+    "payload_hash",
     "runner_for",
 ]
 
@@ -61,6 +71,70 @@ STATUS_DRY_RUN = "dry-run"
 STATUS_OK = "ok"
 STATUS_ERROR = "error"
 STATUS_SKIPPED = "skipped"
+
+#: Per-cell cluster submission receipt file name (under the cell's output dir).
+RECEIPT_NAME = "submission_receipt.json"
+
+
+@dataclass(frozen=True, slots=True)
+class ClusterResource:
+    """The scheduler resources one cluster job requests.
+
+    Attributes:
+        partition: Scheduler partition / account label.
+        gpu_type: GPU model requested (``""`` = CPU-only).
+        n_gpus: Number of GPUs requested.
+        time_limit_min: Wall-clock limit in minutes.
+        mem_mb: Memory ceiling in MiB.
+    """
+
+    partition: str = "cpu"
+    gpu_type: str = ""
+    n_gpus: int = 0
+    time_limit_min: int = 60
+    mem_mb: int = 4096
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-friendly mapping of the resource request."""
+        return {
+            "partition": self.partition,
+            "gpu_type": self.gpu_type,
+            "n_gpus": int(self.n_gpus),
+            "time_limit_min": int(self.time_limit_min),
+            "mem_mb": int(self.mem_mb),
+        }
+
+
+#: GPU models this runner must NEVER auto-submit (they require explicit manual
+#: action outside the harness — an accidental H100/H200 job is a cost incident).
+_FORBIDDEN_AUTO_GPU: frozenset[str] = frozenset({"h100", "h200"})
+
+
+class ClusterSubmitError(RuntimeError):
+    """Raised when a cluster submission cannot proceed (resource / backend)."""
+
+
+class ConfirmationRequiredError(ClusterSubmitError):
+    """Raised when a real submission lacks the exact typed confirmation token."""
+
+
+class ReceiptMismatchError(ClusterSubmitError):
+    """Raised when a collected result's payload hash does not match its receipt."""
+
+
+def cell_payload(cell: MatrixCell, resource: ClusterResource, kind: str) -> dict[str, Any]:
+    """Return the immutable, deterministic submission payload for one cell."""
+    return {
+        "runner_kind": kind,
+        "cell": cell.to_dict(),
+        "resource": resource.to_dict(),
+    }
+
+
+def payload_hash(payload: Mapping[str, Any]) -> str:
+    """Return the canonical SHA-256 of ``payload`` (sorted, compact JSON)."""
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,16 +283,62 @@ class DryRunRunner:
 
 
 class _ClusterRunner:
-    """Shared base for cluster stubs: dry-run listing works; submission raises."""
+    """Functional cluster runner: deterministic payloads, gated real submission.
+
+    Every cell maps to an immutable :func:`cell_payload` whose canonical
+    :func:`payload_hash` rides along in the dry-run listing, the submission
+    receipt, and the result-collection check — so a stale or forged result is
+    rejected the moment its hash no longer matches. Real submission (no injected
+    ``scheduler``) is refused without the EXACT typed confirmation token
+    (:meth:`expected_confirmation`), and a forbidden GPU type is never
+    auto-submitted. An injected ``scheduler`` (a ``payload -> job_id`` callable)
+    is the fake/test backend that actually records submissions.
+    """
 
     kind: str = "cluster"
+    _command_prefix: str = "submit"
+
+    def __init__(
+        self,
+        *,
+        resource: ClusterResource | None = None,
+        scheduler: Callable[[dict[str, Any]], str] | None = None,
+    ) -> None:
+        self.resource = resource if resource is not None else ClusterResource()
+        self.scheduler = scheduler
+
+    def _command(self, cell: MatrixCell) -> str:
+        return f"{self._command_prefix} {cell.slug}"
+
+    def _validate_resource(self) -> None:
+        gpu = self.resource.gpu_type.strip().lower()
+        if gpu in _FORBIDDEN_AUTO_GPU:
+            raise ClusterSubmitError(
+                f"refusing to auto-submit GPU type {self.resource.gpu_type!r}; "
+                + "H100/H200 runs require explicit manual action outside this runner"
+            )
+
+    def expected_confirmation(self, cells: ExperimentMatrix | Sequence[MatrixCell]) -> str:
+        """Return the exact typed confirmation token for a real submission."""
+        payloads = {
+            cell.slug: cell_payload(cell, self.resource, self.kind) for cell in as_cells(cells)
+        }
+        aggregate = payload_hash({slug: payloads[slug] for slug in sorted(payloads)})
+        return f"SUBMIT {self.kind} {aggregate}"
 
     def plan_jobs(self, cells: ExperimentMatrix | Sequence[MatrixCell]) -> list[Job]:
-        """List the submission jobs without contacting a scheduler."""
-        return [
-            Job(cell, _command_for(self.kind, cell), self.kind, status=STATUS_PLANNED)
-            for cell in as_cells(cells)
-        ]
+        """List the submission jobs with their deterministic payload hashes."""
+        jobs: list[Job] = []
+        for cell in as_cells(cells):
+            digest = payload_hash(cell_payload(cell, self.resource, self.kind))
+            jobs.append(
+                Job(cell, self._command(cell), self.kind, STATUS_PLANNED, detail=f"sha256:{digest}")
+            )
+        return jobs
+
+    @staticmethod
+    def _receipt_path(cell: MatrixCell, out_dir: str | Path) -> Path:
+        return cell_out_dir(cell, out_dir) / RECEIPT_NAME
 
     def submit_jobs(
         self,
@@ -226,35 +346,119 @@ class _ClusterRunner:
         *,
         work_fn: WorkFn | None = None,
         out_dir: str | Path | None = None,
+        confirmation: str | None = None,
     ) -> list[Job]:
-        """Reject actual submission (not wired in this chunk)."""
-        del cells, work_fn, out_dir
-        raise NotImplementedError(
-            f"{type(self).__name__} submission is not implemented in this chunk; "
-            + "use plan_jobs() for the dry-run listing or runner_for('dry-run')"
-        )
+        """Submit every cell (or skip already-receipted cells on resume).
+
+        Real submission (no injected ``scheduler``) requires ``confirmation`` to
+        equal :meth:`expected_confirmation` exactly; a forbidden GPU type is
+        refused before anything is submitted. With an injected ``scheduler`` the
+        payloads are handed to it and a per-cell receipt is written under
+        ``out_dir``.
+        """
+        del work_fn
+        self._validate_resource()
+        cell_list = as_cells(cells)
+        scheduler = self.scheduler
+        if scheduler is None and confirmation != self.expected_confirmation(cell_list):
+            raise ConfirmationRequiredError(
+                f"{type(self).__name__} real submission requires the exact typed "
+                f"confirmation {self.expected_confirmation(cell_list)!r}"
+            )
+        jobs: list[Job] = []
+        for cell in cell_list:
+            receipt_path = self._receipt_path(cell, out_dir) if out_dir is not None else None
+            if receipt_path is not None and receipt_path.is_file():
+                jobs.append(
+                    Job(cell, self._command(cell), self.kind, STATUS_SKIPPED, "receipt exists (resume)")
+                )
+                continue
+            payload = cell_payload(cell, self.resource, self.kind)
+            digest = payload_hash(payload)
+            if scheduler is None:
+                raise ClusterSubmitError(
+                    "no real scheduler backend is configured in this environment; "
+                    "inject a scheduler callable to submit"
+                )
+            job_id = scheduler(payload)
+            if receipt_path is not None:
+                receipt_path.parent.mkdir(parents=True, exist_ok=True)
+                receipt_path.write_text(
+                    json.dumps(
+                        {
+                            "cell_slug": cell.slug,
+                            "payload_sha256": digest,
+                            "job_id": str(job_id),
+                            "runner_kind": self.kind,
+                        },
+                        indent=2,
+                        sort_keys=True,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+            jobs.append(
+                Job(cell, self._command(cell), self.kind, STATUS_OK, f"job_id={job_id} sha256:{digest}")
+            )
+        return jobs
+
+    def collect_results(
+        self, results: Mapping[str, Mapping[str, Any]], *, out_dir: str | Path
+    ) -> list[dict[str, Any]]:
+        """Match collected ``results`` against their receipts; reject any mismatch.
+
+        ``results`` maps ``cell.slug`` to ``{"payload_sha256": ..., "row": ...}``.
+        A result whose ``payload_sha256`` does not equal its receipt's (or with no
+        receipt) is refused as stale / forged.
+        """
+        collected: list[dict[str, Any]] = []
+        for slug, entry in results.items():
+            receipt_path = Path(out_dir) / "cells" / slug / RECEIPT_NAME
+            if not receipt_path.is_file():
+                raise ReceiptMismatchError(f"{slug}: no submission receipt at {receipt_path}")
+            receipt: Any = json.loads(receipt_path.read_text(encoding="utf-8"))
+            recorded = receipt.get("payload_sha256") if isinstance(receipt, dict) else None
+            provided = str(entry.get("payload_sha256", ""))
+            if provided != recorded:
+                raise ReceiptMismatchError(
+                    f"{slug}: result payload_sha256 {provided!r} != receipt {recorded!r} "
+                    "(stale or forged result)"
+                )
+            row = entry.get("row")
+            collected.append(dict(row) if isinstance(row, Mapping) else {})
+        return collected
 
 
 @final
 class SlurmRunner(_ClusterRunner):
-    """Slurm cluster stub (dry-run listing only; submission raises)."""
+    """Slurm cluster runner (deterministic ``sbatch`` payloads, gated submission)."""
 
     kind: str = "slurm"
+    _command_prefix: str = "sbatch"
 
 
 @final
 class QzRunner(_ClusterRunner):
-    """Inspire/SII ``qz`` cluster stub (dry-run listing only; submission raises)."""
+    """Inspire/SII ``qz`` cluster runner (deterministic payloads, gated submission)."""
 
     kind: str = "qz"
+    _command_prefix: str = "qz submit"
 
 
-def runner_for(kind: str) -> Runner:
+def runner_for(
+    kind: str,
+    *,
+    resource: ClusterResource | None = None,
+    scheduler: Callable[[dict[str, Any]], str] | None = None,
+) -> Runner:
     """Return a fresh :class:`Runner` for ``kind``.
 
     Args:
         kind: One of :data:`SUPPORTED_RUNNERS` (``local`` / ``slurm`` / ``qz`` /
             ``dry-run``).
+        resource: Cluster resource request (cluster runners only).
+        scheduler: Injectable ``payload -> job_id`` backend (cluster runners;
+            ``None`` = real submission, which requires typed confirmation).
 
     Raises:
         ValueError: If ``kind`` is not a recognised runner kind.
@@ -264,7 +468,7 @@ def runner_for(kind: str) -> Runner:
     if kind == "dry-run":
         return DryRunRunner()
     if kind == "slurm":
-        return SlurmRunner()
+        return SlurmRunner(resource=resource, scheduler=scheduler)
     if kind == "qz":
-        return QzRunner()
+        return QzRunner(resource=resource, scheduler=scheduler)
     raise ValueError(f"unknown runner kind {kind!r}; supported: {list(SUPPORTED_RUNNERS)}")

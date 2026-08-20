@@ -1,0 +1,155 @@
+{
+  "access": {
+    "final_execution_requires": "promotion_closed_freeze_proof",
+    "final_records_location": "external_evidence_vault_only",
+    "forbidden_actors": [
+      "search",
+      "autoresearch"
+    ],
+    "public_information": [
+      "axes",
+      "semantics",
+      "tolerances",
+      "timing_protocol",
+      "scoring_protocol"
+    ],
+    "vault_only_per_case": [
+      "seeds",
+      "tensors",
+      "executables",
+      "timings",
+      "results"
+    ]
+  },
+  "correctness": {
+    "input_distribution": "deterministic_normal",
+    "input_scale": 0.5,
+    "nonfinite_policy": "reject_and_score_zero",
+    "reference_accumulation_dtype": "fp32",
+    "tolerances": {
+      "bf16": {
+        "forward_atol": 0.02,
+        "forward_rtol": 0.02,
+        "gradient_atol": 0.05,
+        "gradient_rtol": 0.05
+      },
+      "fp16": {
+        "forward_atol": 0.01,
+        "forward_rtol": 0.01,
+        "gradient_atol": 0.02,
+        "gradient_rtol": 0.02
+      }
+    }
+  },
+  "final_axes": {
+    "batch_seqlen": [
+      [
+        1,
+        128
+      ],
+      [
+        4,
+        512
+      ],
+      [
+        2,
+        2048
+      ],
+      [
+        1,
+        4096
+      ]
+    ],
+    "causal": [
+      false,
+      true
+    ],
+    "dtype": [
+      "fp16",
+      "bf16"
+    ],
+    "head_dim": [
+      64,
+      128
+    ],
+    "head_pairs": [
+      [
+        16,
+        16
+      ],
+      [
+        16,
+        4
+      ]
+    ],
+    "phase": [
+      "forward",
+      "forward_backward"
+    ]
+  },
+  "final_cases_per_architecture": 128,
+  "schema_version": 1,
+  "scoring": {
+    "aggregate": "exp(mean_seed_case(mean_pair(log(latency_flash_attention/latency_generated))))",
+    "architecture_aggregation": "forbidden",
+    "bootstrap_lcb_index_zero_based": 499,
+    "bootstrap_replicates": 10000,
+    "cell_weighting": "equal_over_3_seeds_x_128_cases",
+    "failure_ratio": 0.0,
+    "failure_states": [
+      "unsupported",
+      "incorrect",
+      "oom",
+      "timeout",
+      "fallback"
+    ],
+    "parity_threshold": 1.0,
+    "pass_requires": "point_estimate_and_one_sided_95pct_lcb_at_least_threshold_per_architecture",
+    "zero_propagation": "any_failed_seed_case_forces_point_and_lcb_to_zero"
+  },
+  "seeds": [
+    17,
+    29,
+    43
+  ],
+  "semantics": {
+    "alibi": null,
+    "attention_mask": null,
+    "baseline": "flash_attn_func_v2.8.3.post1",
+    "dropout_p": 0.0,
+    "gradient_targets": [
+      "q",
+      "k",
+      "v"
+    ],
+    "layout": "BSHD",
+    "loss": "sum(output_fp32 * dout_fp32)",
+    "softmax_scale": "default",
+    "window_size": [
+      -1,
+      -1
+    ]
+  },
+  "suite_id": "sdpa-final-v1",
+  "timing": {
+    "ab_pairs": 25,
+    "ba_pairs": 25,
+    "clock_cv_max": 0.1,
+    "correctness_before_timing": true,
+    "cuda_events": true,
+    "outlier_removal": "forbidden",
+    "paired_samples": 50,
+    "raw_sample_retention": true,
+    "warmups": 10
+  },
+  "tuning_axes": {
+    "batch": [
+      1,
+      2
+    ],
+    "seqlen": [
+      256,
+      1024
+    ]
+  }
+}

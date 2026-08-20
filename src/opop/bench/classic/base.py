@@ -252,8 +252,15 @@ class ClassicAdapter:
         time_limit: float = 60.0,
         memory_limit_mb: int = 4096,
         seed: int = 0,
+        isolated: bool = False,
     ) -> SolveTrace:
-        """Solve the exact linear MILP of ``ir`` on ``kernel`` (linearize-then-solve)."""
+        """Solve the exact linear MILP of ``ir`` on ``kernel`` (linearize-then-solve).
+
+        ``isolated`` is accepted for interface parity with the nonlinear adapters,
+        but this route linearizes to a plain MILP (no SCIP nonlinear API), so
+        native-abort isolation is not applied here.
+        """
+        del isolated
         return kernel.solve(
             self.to_milp(ir),
             phi if phi is not None else Phi(),

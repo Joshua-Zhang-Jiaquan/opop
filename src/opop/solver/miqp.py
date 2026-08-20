@@ -49,7 +49,7 @@ from opop.solver.scip import ScipKernel
 if TYPE_CHECKING:
     from opop.solver.kernel import SolverKernel
 
-__all__ = ["MiqpAdapter", "solve_scip_quadratic"]
+__all__ = ["MiqpAdapter", "solve_scip_quadratic", "solve_scip_quadratic_isolated"]
 
 _VTYPE_TO_SCIP: dict[VarType, str] = {
     VarType.BINARY: "B",
@@ -171,7 +171,7 @@ def _build_scip_model(ir: MILP) -> Any:
     return model
 
 
-def solve_scip_quadratic(
+def _solve_scip_quadratic_inline(
     ir: MILP,
     *,
     phi: Phi | None = None,
@@ -217,6 +217,69 @@ def solve_scip_quadratic(
         memory_peak=float(model.getMemUsed()) / _BYTES_PER_MIB,
         instance_id=ir.name,
         solver="SCIP",
+    )
+
+
+#: Watchdog overhead (seconds) added to the SCIP time limit when solving in an
+#: isolated child, covering process spawn + model build.
+_ISOLATION_OVERHEAD_S = 60.0
+
+
+def solve_scip_quadratic(
+    ir: MILP,
+    *,
+    phi: Phi | None = None,
+    time_limit: float = 60.0,
+    memory_limit_mb: int = 4096,
+    seed: int = 0,
+    isolated: bool = False,
+) -> SolveTrace:
+    """Build ``ir`` (linear + quadratic) and solve it on SCIP under the budget.
+
+    When ``isolated`` is ``True`` the solve runs in a child process via
+    :func:`opop.solver.isolated.run_isolated`, so a native SCIP abort is
+    contained and surfaced as
+    :class:`~opop.solver.isolated.NativeSolverCrash` instead of killing the
+    caller. Use the isolated route for untrusted models (e.g. dataset cleaning).
+    """
+    if not isolated:
+        return _solve_scip_quadratic_inline(
+            ir, phi=phi, time_limit=time_limit, memory_limit_mb=memory_limit_mb, seed=seed
+        )
+    from opop.solver.isolated import run_isolated
+
+    return run_isolated(
+        _solve_scip_quadratic_inline,
+        ir,
+        timeout_s=float(time_limit) + _ISOLATION_OVERHEAD_S,
+        phi=phi,
+        time_limit=time_limit,
+        memory_limit_mb=memory_limit_mb,
+        seed=seed,
+    )
+
+
+def solve_scip_quadratic_isolated(
+    ir: MILP,
+    *,
+    phi: Phi | None = None,
+    time_limit: float = 60.0,
+    memory_limit_mb: int = 4096,
+    seed: int = 0,
+) -> SolveTrace:
+    """Solve ``ir`` on SCIP inside an isolated child process.
+
+    A native SCIP abort is contained and raised as
+    :class:`~opop.solver.isolated.NativeSolverCrash` rather than killing the
+    calling process. Equivalent to ``solve_scip_quadratic(..., isolated=True)``.
+    """
+    return solve_scip_quadratic(
+        ir,
+        phi=phi,
+        time_limit=time_limit,
+        memory_limit_mb=memory_limit_mb,
+        seed=seed,
+        isolated=True,
     )
 
 
@@ -273,8 +336,13 @@ class MiqpAdapter:
         time_limit: float = 60.0,
         memory_limit_mb: int = 4096,
         seed: int = 0,
+        isolated: bool = False,
     ) -> SolveTrace:
-        """Solve ``ir`` natively on SCIP (no linearization). Rejects non-SCIP kernels."""
+        """Solve ``ir`` natively on SCIP (no linearization). Rejects non-SCIP kernels.
+
+        With ``isolated=True`` the solve runs in a child process so a native SCIP
+        abort is contained (see :func:`solve_scip_quadratic`).
+        """
         if getattr(kernel, "solver_name", "") != "SCIP":
             got = getattr(kernel, "solver_name", type(kernel).__name__)
             raise UnsupportedModelError(
@@ -288,6 +356,7 @@ class MiqpAdapter:
             time_limit=time_limit,
             memory_limit_mb=memory_limit_mb,
             seed=seed,
+            isolated=isolated,
         )
 
 

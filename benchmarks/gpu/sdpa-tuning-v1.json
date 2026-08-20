@@ -1,0 +1,42 @@
+{
+  "axes": {
+    "batch": [
+      1,
+      2
+    ],
+    "causal": [
+      false,
+      true
+    ],
+    "dtype": [
+      "fp16",
+      "bf16"
+    ],
+    "head_dim": [
+      64,
+      128
+    ],
+    "head_pairs": [
+      [
+        16,
+        16
+      ],
+      [
+        16,
+        4
+      ]
+    ],
+    "phase": [
+      "forward",
+      "forward_backward"
+    ],
+    "seqlen": [
+      256,
+      1024
+    ]
+  },
+  "case_count_per_architecture": 128,
+  "final_records_included": false,
+  "schema_version": 1,
+  "suite_id": "sdpa-tuning-v1"
+}

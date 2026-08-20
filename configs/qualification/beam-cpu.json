@@ -1,0 +1,37 @@
+{
+  "schema": "opop-integrated.qualification.config.v1",
+  "name": "beam-cpu",
+  "judge_globs": [
+    "tests",
+    "src/opop/verify",
+    "src/opop/bench/audit.py",
+    "src/opop/bench/registry.py",
+    "src/opop/bench/data",
+    "src/opop/bench/classic/catalog.py",
+    "src/opop/bench/sources/qplib.py",
+    "src/opop/bench/sources/modeling_agents.py",
+    "src/opop/eval/theses.py",
+    "tests/bench/fixtures",
+    "scripts/claims_audit.py"
+  ],
+  "commands": [
+    "pytest tests/ -q -p no:cacheprovider"
+  ],
+  "skip_allowlist": [
+    "smac",
+    "botorch",
+    "gcg"
+  ],
+  "thresholds": {
+    "alpha": 0.05,
+    "pi_min_effect": 0.1,
+    "n_solves_min_effect": 0.3
+  },
+  "budgets": {
+    "max_rounds": 8,
+    "candidates_per_round": 4,
+    "cpu_candidate_timeout_s": 7200,
+    "gpu_candidate_timeout_s": 14400,
+    "stagnation_rounds": 3
+  }
+}

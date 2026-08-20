@@ -1,0 +1,12 @@
+# Content-hashed benchmark data must be byte-stable across platforms.
+#
+# The SHA-256 fixture catalogs (src/opop/bench/classic/catalog.py,
+# src/opop/bench/sources/qplib.py, src/opop/bench/sources/modeling_agents.py)
+# and the sealed registry/lock hash LF bytes. Marking these trees as -text
+# disables Git end-of-line conversion so a checkout on any platform (including
+# Windows with core.autocrlf=true) is byte-identical to the catalog. Without
+# this, fixtures check out as CRLF on Windows and the integrity tests report
+# false "fixture drift".
+
+tests/bench/fixtures/** -text
+src/opop/bench/data/** -text

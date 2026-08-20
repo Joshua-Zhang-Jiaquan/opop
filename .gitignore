@@ -17,3 +17,10 @@ dist/
 *.egg-info/
 .playwright-mcp/
 .DS_Store
+
+# Session debris: logs, debug probes, stray artifacts (never committed)
+*.log
+probe_*.py
+task22-test.yaml
+TASK17_EVIDENCE.md
+.omo/drafts/

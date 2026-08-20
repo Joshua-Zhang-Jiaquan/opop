@@ -130,8 +130,13 @@ class ProblemClassAdapter(Protocol):
         time_limit: float = 60.0,
         memory_limit_mb: int = 4096,
         seed: int = 0,
+        isolated: bool = False,
     ) -> SolveTrace:
-        """Solve ``ir`` natively on ``kernel`` (no linearization) and return a trace."""
+        """Solve ``ir`` natively on ``kernel`` (no linearization) and return a trace.
+
+        With ``isolated=True`` the solve runs in a child process so a native
+        solver abort is contained as a typed error instead of killing the caller.
+        """
         ...
 
 

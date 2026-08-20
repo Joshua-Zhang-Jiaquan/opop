@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opop.invalid/schemas/sdpa-suite-v1.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/case"
+      },
+      "maxItems": 128,
+      "minItems": 128,
+      "type": "array"
+    },
+    "protocol": {
+      "type": "object"
+    },
+    "protocol_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "suite_id": {
+      "const": "sdpa-final-v1"
+    }
+  },
+  "required": [
+    "schema_version",
+    "suite_id",
+    "protocol_sha256",
+    "protocol",
+    "cases"
+  ],
+  "title": "OPOP sealed exact-SDPA final suite",
+  "type": "object",
+  "$defs": {
+    "case": {
+      "additionalProperties": false,
+      "properties": {
+        "axes": {
+          "type": "object"
+        },
+        "case_id": {
+          "pattern": "^sdpa-final-v1-[0-9]{3}$",
+          "type": "string"
+        },
+        "executables": {
+          "items": {
+            "type": "object"
+          },
+          "minItems": 2,
+          "type": "array"
+        },
+        "results": {
+          "type": "object"
+        },
+        "seeds": {
+          "items": {
+            "type": "object"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "tensors": {
+          "items": {
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "timings": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "case_id",
+        "axes",
+        "seeds",
+        "tensors",
+        "executables",
+        "timings",
+        "results"
+      ],
+      "type": "object"
+    }
+  }
+}

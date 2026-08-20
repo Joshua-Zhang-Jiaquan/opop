@@ -546,7 +546,7 @@ def _build_scip_minlp_model(ir: MILP) -> Any:
     return model
 
 
-def solve_scip_minlp(
+def _solve_scip_minlp_inline(
     ir: MILP,
     *,
     phi: Phi | None = None,
@@ -595,6 +595,45 @@ def solve_scip_minlp(
         memory_peak=float(model.getMemUsed()) / _BYTES_PER_MIB,
         instance_id=ir.name,
         solver="SCIP",
+    )
+
+
+#: Watchdog overhead (seconds) added to the SCIP time limit when solving in an
+#: isolated child, covering process spawn + model build.
+_ISOLATION_OVERHEAD_S = 60.0
+
+
+def solve_scip_minlp(
+    ir: MILP,
+    *,
+    phi: Phi | None = None,
+    time_limit: float = 60.0,
+    memory_limit_mb: int = 4096,
+    seed: int = 0,
+    isolated: bool = False,
+) -> SolveTrace:
+    """Build ``ir`` (linear + separable nonlinear) and solve it on SCIP.
+
+    When ``isolated`` is ``True`` the solve runs in a child process via
+    :func:`opop.solver.isolated.run_isolated`, so a native SCIP abort is
+    contained and surfaced as
+    :class:`~opop.solver.isolated.NativeSolverCrash` instead of killing the
+    caller.
+    """
+    if not isolated:
+        return _solve_scip_minlp_inline(
+            ir, phi=phi, time_limit=time_limit, memory_limit_mb=memory_limit_mb, seed=seed
+        )
+    from opop.solver.isolated import run_isolated
+
+    return run_isolated(
+        _solve_scip_minlp_inline,
+        ir,
+        timeout_s=float(time_limit) + _ISOLATION_OVERHEAD_S,
+        phi=phi,
+        time_limit=time_limit,
+        memory_limit_mb=memory_limit_mb,
+        seed=seed,
     )
 
 
@@ -652,8 +691,13 @@ class StructuredMinlpAdapter:
         time_limit: float = 60.0,
         memory_limit_mb: int = 4096,
         seed: int = 0,
+        isolated: bool = False,
     ) -> SolveTrace:
-        """Solve ``ir`` natively on SCIP (explicit nonlinear). Rejects non-SCIP."""
+        """Solve ``ir`` natively on SCIP (explicit nonlinear). Rejects non-SCIP.
+
+        With ``isolated=True`` the solve runs in a child process so a native
+        SCIP abort is contained (see :func:`solve_scip_minlp`).
+        """
         if getattr(kernel, "solver_name", "") != "SCIP":
             got = getattr(kernel, "solver_name", type(kernel).__name__)
             raise UnsupportedModelError(
@@ -667,6 +711,7 @@ class StructuredMinlpAdapter:
             time_limit=time_limit,
             memory_limit_mb=memory_limit_mb,
             seed=seed,
+            isolated=isolated,
         )
 
     def decomposition_report(self, ir: MILP) -> DecompositionReport:

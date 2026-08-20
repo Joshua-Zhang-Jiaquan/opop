@@ -249,17 +249,28 @@ def materialize(
     cache_dir: str | Path | None = None,
     allow_download: bool = True,
 ) -> MILP:
-    """Materialise a recipe into a :class:`MILP` (generate synthetic / load MIPLIB)."""
+    """Materialise a recipe into a :class:`MILP` (generate synthetic / load MIPLIB).
+
+    Synthetic instances are named after their registry recipe ``id`` so the
+    ``instance_id`` journaled during a run matches the registry's split manifest
+    exactly; this is what lets the leakage audit catch a synthetic held-out
+    instance. The model ``name`` is excluded from :func:`milp_digest`, so this
+    naming does not change any family checksum.
+    """
     params = recipe.params
     if recipe.kind == "set_cover":
         return generate_set_cover(
-            int(params["n_rows"]), int(params["n_cols"]), float(params["density"]), recipe.seed
+            int(params["n_rows"]),
+            int(params["n_cols"]),
+            float(params["density"]),
+            recipe.seed,
+            name=recipe.id,
         )
     if recipe.kind == "knapsack":
-        return generate_knapsack(int(params["n_items"]), recipe.seed)
+        return generate_knapsack(int(params["n_items"]), recipe.seed, name=recipe.id)
     if recipe.kind == "facility":
         return generate_facility(
-            int(params["n_customers"]), int(params["n_facilities"]), recipe.seed
+            int(params["n_customers"]), int(params["n_facilities"]), recipe.seed, name=recipe.id
         )
     if recipe.kind == "miplib":
         return load_miplib_instance(

@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "compatibility": {
+    "cxx11_abi": true,
+    "cuda": "13.0",
+    "device_sm": 89,
+    "platform": "wsl2-x86_64",
+    "python": "3.12",
+    "torch": "2.9.0+cu130"
+  },
+  "components": {
+    "bubblewrap": "0.11.2",
+    "compute_sanitizer": "13.0",
+    "cuda_toolkit": "13.0",
+    "cutlass_cute": "4.6.1",
+    "flash_attention": "2.8.3.post1",
+    "triton": "3.7.1"
+  },
+  "artifacts": {
+    "torch": {
+      "filename": "torch-2.9.0+cu130-cp312-cp312-manylinux_2_28_x86_64.whl",
+      "sha256": "cc241ffb20428f6a44c299ca06b934445606cf1fa48f3b68ef3af0a04c86bc3b",
+      "url": "https://download-r2.pytorch.org/whl/cu130/torch-2.9.0%2Bcu130-cp312-cp312-manylinux_2_28_x86_64.whl"
+    },
+    "triton": {
+      "filename": "triton-3.7.1.tar.gz",
+      "sha256": "21cab714d4fc9579b728f4d597660c9598fbbd52c1154896c71d2d42f9b61626",
+      "url": "https://github.com/triton-lang/triton/releases/download/v3.7.1/triton-3.7.1.tar.gz"
+    },
+    "flash_attention": {
+      "commit": "a8aa52b1ab3e9ca574c8a33b3f35afc017ffa2e2",
+      "filename": "flash_attn-2.8.3+cu13torch2.9cxx11abiTRUE-cp312-cp312-linux_x86_64.whl",
+      "sha256": "14609b65ebddd28d5087434b01019c9be093c92d44fe95def97b9f28905081dc",
+      "url": "https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3.post1/flash_attn-2.8.3%2Bcu13torch2.9cxx11abiTRUE-cp312-cp312-linux_x86_64.whl"
+    },
+    "cutlass": {
+      "filename": "cutlass-install-x86_64-cu13-4.6.1.tar.gz",
+      "sha256": "94b356f853ea409fb0aa857a962b18c0c756aee24947e430101bf4f2657c5247",
+      "url": "https://github.com/NVIDIA/cutlass/releases/download/v4.6.1/cutlass-install-x86_64-cu13-4.6.1.tar.gz"
+    },
+    "bubblewrap": {
+      "build": "meson setup -Dsupport_setuid=false",
+      "filename": "bubblewrap-0.11.2.tar.xz",
+      "sha256": "69abc30005d2186baf7737feacd8da35633b93cf5af38838ecff17c5f8e924f6",
+      "url": "https://github.com/containers/bubblewrap/releases/download/v0.11.2/bubblewrap-0.11.2.tar.xz"
+    }
+  },
+  "policy": {
+    "allowed_backend_states": [
+      "execute",
+      "emit_only",
+      "unavailable"
+    ],
+    "automatic_install": false,
+    "compatibility_failure": "stop_for_reviewed_lock_update",
+    "environment": "isolated_wsl_python_only",
+    "external_artifacts": "download_and_sha256_verify_before_any_install",
+    "host_windows_python_mutation": false
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "acceptance": "retired_compromised_public_derivation",
+  "final_vault_sha256": null,
+  "public_protocol_sha256": "431b6e969674af732ec74656888f6501d6bac9a1df539ace00a0b2acad695f64",
+  "schema_version": 2,
+  "suite_id": "sdpa-final-v1"
+}

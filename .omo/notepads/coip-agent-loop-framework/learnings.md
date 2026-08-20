@@ -3030,3 +3030,12 @@ real opop/baseline runners + a tiny local sweep.
 - Renamed from `opop` to `BEAM-opop` to reflect the BEAM series naming.
 - New URL: https://github.com/Joshua-Zhang-Jiaquan/BEAM-opop
 - Local remote updated: origin -> https://github.com/Joshua-Zhang-Jiaquan/BEAM-opop.git
+
+## Todo 5 Security Repair — Held-Out Vault Authorization
+
+- Failing-first regression run: `python -m pytest tests/gpu/test_sdpa_suite_protocol.py -q -k "unknown_actor or arbitrary_shape_valid"` produced 2 expected failures because both requests reached vault path resolution.
+- Authority repair: final access now defaults to denial for unknown actors and requires an evaluator proof whose canonical content digest matches the separately provisioned `OPOP_SDPA_TRUSTED_FREEZE_SHA256` trust anchor. The proof remains bound to promotion closure plus source, registry, and portfolio SHA-256 identities.
+- Focused verification: `python -m pytest tests/gpu/test_sdpa_suite_protocol.py tests/gpu/test_seal_sdpa_suites.py -q` passed 18 tests.
+- Static verification: Ruff passed for both changed Python files and LSP diagnostics reported no findings.
+- Direct temporary-vault verification: a standalone driver loaded the canonical external vault only with the trusted evaluator proof and denied an intruder before resolving a deliberately absent path.
+- No benchmark campaign or held-out workload was executed, and no vault records or trust values were written to evidence.

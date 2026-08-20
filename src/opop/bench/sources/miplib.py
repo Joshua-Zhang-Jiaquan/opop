@@ -10,8 +10,9 @@ before use.
 Network is **best effort**: if downloads are unavailable, the synthetic
 generators in :mod:`opop.bench.sources.synthetic` provide a fully offline,
 deterministic Phase-1 dev set on their own. Loading an instance returns a
-:class:`opop.model.ir.MILP` via :func:`opop.model.ir.read_mps` (SCIP reads the
-gzipped ``.mps.gz`` directly).
+:class:`opop.model.ir.MILP` via :func:`opop.model.ir.read_mps` (compressed
+``.mps.gz`` cache entries are expanded to a temporary file first, since some
+SCIP builds lack the gzip reader plugin).
 
 The recorded ``sha256`` values were captured from the official mirror
 ``https://miplib.zib.de/WebData/instances/<name>.mps.gz`` and every listed
@@ -20,7 +21,10 @@ instance round-trips into the linear MILP IR.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import os
+import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -194,7 +198,7 @@ def network_available(*, url: str | None = None, timeout: float = 5.0) -> bool:
     probe = url or miplib_url(MIPLIB_PHASE1_SUBSET[0].name)
     request = urllib.request.Request(probe, method="HEAD", headers={"User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (https only)
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return 200 <= int(response.status) < 400
     except (urllib.error.URLError, OSError, ValueError):
         return False
@@ -206,7 +210,7 @@ def _fetch(url: str, *, timeout: float) -> bytes:
         raise MiplibDownloadError(f"refusing non-HTTPS URL: {url!r}")
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (https only)
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read()
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise MiplibDownloadError(f"failed to download {url}: {exc}") from exc
@@ -328,10 +332,26 @@ def load_miplib_instance(
     cache_dir: str | Path | None = None,
     allow_download: bool = True,
 ) -> MILP:
-    """Load a curated MIPLIB instance into a :class:`MILP` (downloading if needed)."""
+    """Load a curated MIPLIB instance into a :class:`MILP` (downloading if needed).
+
+    Some SCIP builds lack the gzip file-reader plugin (``readProblem`` fails
+    with "a required plugin was not found"), so a compressed ``.mps.gz`` cache
+    entry is first expanded into a temporary ``.mps`` file; the cache entry
+    itself stays compressed and checksum-locked.
+    """
     path = ensure_miplib_instance(
         instance, cache_dir=cache_dir, allow_download=allow_download
     )
+    if path.suffix == ".gz":
+        with gzip.open(path, "rb") as src:
+            expanded = src.read()
+        fd, tmp_path = tempfile.mkstemp(suffix=".mps", prefix=f"{path.stem}_")
+        try:
+            with os.fdopen(fd, "wb") as dest:
+                dest.write(expanded)
+            return read_mps(tmp_path)
+        finally:
+            Path(tmp_path).unlink(missing_ok=True)
     return read_mps(str(path))
 
 

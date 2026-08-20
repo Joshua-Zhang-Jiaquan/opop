@@ -181,12 +181,14 @@ class QuboAdapter:
         time_limit: float = 60.0,
         memory_limit_mb: int = 4096,
         seed: int = 0,
+        isolated: bool = False,
     ) -> SolveTrace:
         """Solve the QUBO natively via SCIP's quadratic API (no linearization).
 
         For CP-SAT / HiGHS use :meth:`to_milp` + ``kernel.solve`` (or
         :func:`solve_qubo`) — those are MILP-only and cannot take a quadratic
-        model directly.
+        model directly. With ``isolated=True`` the solve runs in a child process
+        so a native SCIP abort is contained.
         """
         if getattr(kernel, "solver_name", "") != "SCIP":
             got = getattr(kernel, "solver_name", type(kernel).__name__)
@@ -203,6 +205,7 @@ class QuboAdapter:
             time_limit=time_limit,
             memory_limit_mb=memory_limit_mb,
             seed=seed,
+            isolated=isolated,
         )
 
 

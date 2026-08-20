@@ -119,7 +119,11 @@ class CbcKernel:
         cmd_kwargs: dict[str, Any] = {
             "msg": False,
             "timeLimit": float(time_limit),
-            "threads": 1,
+            # Do NOT pass ``threads``: this pulp-bundled CBC build ignores the
+            # ``-sec`` time limit (hangs past the budget) when given
+            # ``-threads 1``. CBC runs serial by default, so omitting the flag
+            # keeps the solve single-threaded (deterministic) while the time
+            # limit is honored.
             # CBC's deterministic-seed knob (verified: ``-randomSeed`` is rejected
             # by this binary, ``-randomCbcSeed`` is the valid command).
             "options": ["randomCbcSeed", str(int(seed))],

@@ -25,7 +25,14 @@ from opop.experiments.driver import (
     MatrixDriverError,
     run_matrix,
 )
-from opop.experiments.matrix import ExperimentMatrix, MatrixCell, write_cell_marker
+from opop.experiments.fairness import FairnessError
+from opop.experiments.matrix import (
+    BASELINE_ABLATIONS,
+    AblationRow,
+    ExperimentMatrix,
+    MatrixCell,
+    write_cell_marker,
+)
 
 
 def _matrix(
@@ -207,6 +214,157 @@ def test_run_matrix_dry_run(tmp_path: Path) -> None:
     plan: Any = json.loads(path.read_text(encoding="utf-8"))
     # 2 synthetic instances x 3 ablations x 1 seed x 1 time-limit == 6 jobs.
     assert plan["n_jobs"] == 6
+
+
+# ---------------------------------------------------------------------------
+# Registry-driven materialization (plan task 19)
+# ---------------------------------------------------------------------------
+def test_driver_materializes_miplib_from_registry(tmp_path: Path) -> None:
+    """``_materialize`` is registry-driven: a cached MIPLIB instance (non-
+    synthetic) materializes and runs without the old synthetic-only refusal.
+    The pre-written ``ok`` marker keeps this offline (no solve)."""
+    matrix = _matrix(instances=("flugpl",), ablations=("scip_default",))
+    for cell in matrix.expand():
+        write_cell_marker(
+            cell, tmp_path, status="ok", result=_fake_row(cell, primal=7.0), runner="pretest"
+        )
+    driver = MatrixDriver(matrix, out_dir=tmp_path, split="dev")  # instances=None
+    path = driver.run()
+    rows = _read_rows(path)
+    assert len(rows) == 1
+    assert rows[0]["instance_id"] == "flugpl"
+
+
+# ---------------------------------------------------------------------------
+# Six fair baseline families routed through the matrix (plan task 20)
+# ---------------------------------------------------------------------------
+def test_baseline_ablation_rows_defined() -> None:
+    """All six fair baseline families exist as ablation rows."""
+    assert BASELINE_ABLATIONS == (
+        AblationRow.SCIP_DEFAULT,
+        AblationRow.SMAC_TUNED,
+        AblationRow.PARAMS_ONLY,
+        AblationRow.MODELING_AGENT_ONLY,
+        AblationRow.MATHEURISTIC,
+        AblationRow.LLM_ENHANCED,
+    )
+
+
+def test_dry_run_lists_all_baseline_methods(tmp_path: Path) -> None:
+    """The dry-run plan includes every fair baseline family (no solver needed)."""
+    matrix = _matrix(
+        instances=("synth_set_cover_000",),
+        ablations=tuple(str(a) for a in BASELINE_ABLATIONS),
+        seeds=(0,),
+        time_limits=(5.0,),
+    )
+    driver = MatrixDriver(matrix, out_dir=tmp_path, split="dev", runner_kind="dry-run")
+    path = driver.run()
+    plan: Any = json.loads(path.read_text(encoding="utf-8"))
+    ablations_in_plan = {job["cell"]["ablation"] for job in plan["jobs"]}
+    assert ablations_in_plan == {str(a) for a in BASELINE_ABLATIONS}
+
+
+def test_tuning_baseline_refused_on_held_out_split(tmp_path: Path) -> None:
+    """A tuning baseline (smac_tuned) must not run on a held-out split."""
+    matrix = _matrix(
+        instances=("synth_set_cover_000",),
+        ablations=(str(AblationRow.SMAC_TUNED),),
+    )
+    driver = MatrixDriver(
+        matrix, out_dir=tmp_path, split="test", one_shot_final=True, runner_kind="dry-run"
+    )
+    with pytest.raises(FairnessError, match="held-out"):
+        driver.run()
+
+
+def test_llm_baseline_without_llm_is_explicit(tmp_path: Path) -> None:
+    """An LLM-dependent baseline with no LLM fails loudly (no silent fallback)."""
+    matrix = _matrix(
+        instances=("synth_set_cover_000",),
+        ablations=(str(AblationRow.MODELING_AGENT_ONLY),),
+    )
+    driver = MatrixDriver(matrix, out_dir=tmp_path, split="dev", runner_kind="local")
+    with pytest.raises(MatrixDriverError, match="[Ll][Ll][Mm]"):
+        driver.run()
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_matheuristic_baseline_executes(
+    tmp_path: Path, solver_skip_if_missing: Callable[[str], None]
+) -> None:
+    """The standalone matheuristic route runs end-to-end and tags its row."""
+    solver_skip_if_missing("scip")
+    path = run_matrix(
+        out_dir=tmp_path,
+        split="dev",
+        ablations=(str(AblationRow.MATHEURISTIC),),
+        instance_limit=1,
+        seeds=(0,),
+        time_limits=(3.0,),
+        runner_kind="local",
+    )
+    rows = _read_rows(path)
+    assert len(rows) == 1
+    assert rows[0]["method"] == "matheuristic"
+    assert rows[0]["ablation"] == "matheuristic"
+
+
+# ---------------------------------------------------------------------------
+# Complete cost + solve attribution in the result schema (plan task 21)
+# ---------------------------------------------------------------------------
+def test_result_columns_carry_cost_and_attribution() -> None:
+    """Every row schema carries split/problem_type, n_solves, and all cost fields."""
+    from opop.bench.cost import COST_FIELDS
+
+    required = {"instance_id", "method", "seed", "split", "problem_type", "n_solves", "censored"}
+    assert required <= set(MATRIX_RESULT_COLUMNS)
+    assert set(COST_FIELDS) <= set(MATRIX_RESULT_COLUMNS)
+    assert "total_wall_time" in MATRIX_RESULT_COLUMNS
+    assert "solver_wall_time" in MATRIX_RESULT_COLUMNS
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_rows_carry_cost_and_events_are_method_tagged(
+    tmp_path: Path, solver_skip_if_missing: Callable[[str], None]
+) -> None:
+    """Result rows carry honest cost (total>=solver>=0) and aggregated events are
+    method/seed/split-tagged so thesis T2 can attribute solves."""
+    solver_skip_if_missing("scip")
+    path = run_matrix(
+        out_dir=tmp_path,
+        split="dev",
+        ablations=("full_opop",),
+        instance_limit=1,
+        seeds=(0,),
+        time_limits=(2.0,),
+        trials=1,
+        runner_kind="local",
+    )
+    rows = _read_rows(path)
+    assert len(rows) == 1
+    row = rows[0]
+    assert float(row["solver_wall_time"]) >= 0.0
+    assert float(row["total_wall_time"]) >= float(row["solver_wall_time"])
+    assert row["split"] == "dev"
+    assert row["problem_type"] == "MILP"
+    assert int(row["n_solves"]) >= 1
+
+    events_path = tmp_path / "events.jsonl"
+    assert events_path.is_file()
+    events = [
+        json.loads(line)
+        for line in events_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert events, "expected aggregated events"
+    for event in events:
+        assert event.get("method") == "opop"
+        assert event.get("seed") == 0
+        assert event.get("split") == "dev"
+        assert event.get("instance_id")
 
 
 # ---------------------------------------------------------------------------

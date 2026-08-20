@@ -9,6 +9,7 @@ load / checksum paths are ``integration`` tests gated on network + SCIP.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 from collections.abc import Callable
 from pathlib import Path
@@ -328,6 +329,37 @@ class TestMiplibAcquisition:
         tampered = MiplibInstance(MIPLIB_PHASE1_SUBSET[0].name, "0" * 64, 0)
         with pytest.raises(MiplibChecksumError):
             download_miplib_instance(tampered, tmp_path)
+
+    def test_load_miplib_instance_reads_gzipped_cache(
+        self, tmp_path: Path, solver_skip_if_missing: Callable[[str], None]
+    ) -> None:
+        """A checksum-verified ``.mps.gz`` cache entry must load even when the
+        SCIP build lacks the gzip reader plugin (the loader decompresses first).
+        """
+        solver_skip_if_missing("scip")
+        mps_text = (
+            "NAME          tiny\n"
+            "ROWS\n"
+            " N  OBJ\n"
+            " G  C1\n"
+            "COLUMNS\n"
+            "    x         OBJ       1.0   C1      1.0\n"
+            "RHS\n"
+            "    RHS       C1        1.0\n"
+            "BOUNDS\n"
+            " BV BND       x\n"
+            "ENDATA\n"
+        )
+        payload = gzip.compress(mps_text.encode("utf-8"))
+        cache = tmp_path / "cache"
+        cache.mkdir()
+        (cache / "tiny_gz.mps.gz").write_bytes(payload)
+        inst = MiplibInstance("tiny_gz", hashlib.sha256(payload).hexdigest(), len(payload))
+
+        milp = load_miplib_instance(inst, cache_dir=cache, allow_download=False)
+        assert isinstance(milp, MILP)
+        assert milp.n_vars == 1
+        assert milp.n_constraints >= 1
 
     def test_get_phase1_instances_full_includes_miplib(
         self, solver_skip_if_missing: Callable[[str], None]

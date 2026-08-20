@@ -256,6 +256,10 @@ def _solve(
     ``solver_name`` as a native kernel is solved natively (the faithful, exact
     route for MIQP / MIQCP / QUBO / MINLP); otherwise the adapter's exact
     linearization is solved on the kernel.
+
+    Native solves run ``isolated`` (in a child process): cleaning solves dataset
+    models that may be pathological, so a native solver abort must be contained as
+    a typed error instead of killing the whole cleaning pass / test suite.
     """
     phi = Phi()
     adapter = find_adapter(ir)
@@ -265,7 +269,13 @@ def _solve(
         )
     if solver_name in adapter.capabilities.native_kernels:
         return adapter.native_solve(
-            ir, kernel, phi=phi, time_limit=time_limit, memory_limit_mb=_MEMORY_LIMIT_MB, seed=_SEED
+            ir,
+            kernel,
+            phi=phi,
+            time_limit=time_limit,
+            memory_limit_mb=_MEMORY_LIMIT_MB,
+            seed=_SEED,
+            isolated=True,
         )
     milp = adapter.to_milp(ir)
     return kernel.solve(

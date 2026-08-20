@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "tracked_files": [
+    "pyproject.toml",
+    "requirements.txt",
+    "src/opop/__init__.py",
+    "src/opop/model/ir.py",
+    "src/opop/model/state.py",
+    "src/opop/orchestrator/loop.py",
+    "src/opop/verify/gate.py"
+  ],
+  "representative_json": {
+    "delta": {
+      "after_fragment": "candidate-v2",
+      "before_fragment": "candidate-v1",
+      "declared_class": "B",
+      "target": "capacity strengthening"
+    },
+    "milp": {
+      "constraints": [
+        {
+          "coeffs": {
+            "x": 2.0,
+            "y": 1.0
+          },
+          "name": "capacity",
+          "rhs": 2.0,
+          "sense": "<="
+        }
+      ],
+      "index_sets": {
+        "ITEMS": [
+          "x",
+          "y"
+        ]
+      },
+      "metadata": {
+        "family": "knapsack"
+      },
+      "name": "baseline_knapsack",
+      "objective": {
+        "coeffs": {
+          "x": 3.0,
+          "y": 2.0
+        },
+        "offset": 0.0,
+        "sense": "maximize"
+      },
+      "quadratic": null,
+      "variables": [
+        {
+          "lower": 0.0,
+          "name": "x",
+          "upper": 1.0,
+          "vtype": "binary"
+        },
+        {
+          "lower": 0.0,
+          "name": "y",
+          "upper": 1.0,
+          "vtype": "binary"
+        }
+      ]
+    },
+    "phi": {
+      "c": "cover",
+      "d": "benders",
+      "h": 2,
+      "m": "extended",
+      "p": {
+        "limits/gap": 0.01,
+        "randomization/randomseedshift": 0.0
+      },
+      "rho": {
+        "semantic": 0.95
+      },
+      "s": 3,
+      "v": "binary"
+    }
+  }
+}

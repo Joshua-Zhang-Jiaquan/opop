@@ -17,10 +17,11 @@ pyscipopt==6.2.1
 # OR-Tools CP-SAT (snake_case API). 9.14.x is the last line compatible with numpy<2 (held at
 # 1.26.4 for the local torch build); ortools>=9.15 needs numpy>=2. Pulls protobuf<6.32 -> 6.31.1.
 ortools==9.14.6206
-# HiGHS 1.14.0 LP/MILP binding. No module __version__; query Highs().version().
-highspy==1.14.0
-# CBC 2.10.3 ships bundled inside PuLP (no separate cbc/cylp/system build needed).
-pulp==3.2.1
+# HiGHS 1.15.1 LP/MILP binding. No module __version__; query Highs().version().
+highspy==1.15.1
+# CBC ships bundled inside PuLP (no separate cbc/cylp/system build needed).
+# Note: pulp 3.x deprecates PULP_CBC_CMD in favor of COIN_CMD + pulp[cbc] (PuLP 4.0 removes it).
+pulp==3.3.2
 # Deliberately ABSENT (open-only guardrail; see docs/design/solver-stack.md):
 #   gurobipy  — commercial; MIPLearn 0.4.3 hard-requires gurobipy>=12,<13 -> design ref only.
 #   ecole     — 0.8.1 builds against SCIP 8 ABI; conflicts with bundled SCIP 10. No hard dep.

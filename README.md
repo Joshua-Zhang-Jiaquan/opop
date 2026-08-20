@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/tests-782%20passed%2C%2011%20skipped-blue.svg)]()
+[![Tests](https://img.shields.io/badge/tests-801%20collected%20(regenerate)-yellow.svg)]()
 [![Open Solvers](https://img.shields.io/badge/solvers-open--only-orange.svg)]()
 
 **Run a closed loop that proposes, certifies, and evaluates formulation/search deltas for MILP/MIQP/QUBO/MINLP — entirely with open-source solvers.**
@@ -31,6 +31,8 @@ To answer this, the framework pursues four falsifiable theses:
 | **T4** | Method novelty | OPOP does **not** outperform params-only BO and modeling-agent-only baselines, showing analyzer-certified deltas add value. |
 
 Every thesis is evaluated through agent-runnable experiments with pre-registered thresholds. Negative results are reported, not suppressed.
+
+**Final evaluation status (held-out test split, one-shot):** **T3 (generality) is supported**; **T1 (anytime superiority), T2 (sample efficiency), and T4 (method novelty) are not supported** at the pre-registered thresholds. Full verdicts: `docs/paper/paper.md` and `runs/task25_final/thesis_report.json`.
 
 ---
 
@@ -152,7 +154,7 @@ python scripts/claims_audit.py docs/paper/paper.md
 pytest tests/ -q
 ```
 
-Expected: `782 passed, 11 skipped` (skips are for absent optional deps `smac`, `botorch`, `gcg`).
+Expected: the suite collects and runs; the exact pass/skip count is environment-dependent (network-gated MIPLIB downloads and optional deps `smac`, `botorch`, `gcg` affect it). Regenerate this count with `pytest tests/ -q --ignore=tests/gpu` in a clean environment.
 
 ---
 
