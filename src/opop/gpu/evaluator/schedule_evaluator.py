@@ -45,7 +45,6 @@ from opop.gpu.backends.triton.templates import RenderedSource, TemplateId, rende
 from opop.gpu.contracts import (
     Backend,
     CandidateMode,
-    CheckStatus,
     ContentId,
     EnvironmentManifest,
     LaunchSpec,
@@ -74,7 +73,7 @@ from opop.gpu.search.evaluator import StageEvaluation
 from opop.gpu.search.identity import SearchCacheIdentity, candidate_id
 from opop.gpu.search.schedule_bridge import ScheduleBridgeError, sdpa_schedule_from_candidate
 from opop.gpu.verify import ExecutionArtifacts, ObservedIdentity
-from opop.gpu.verify.checks_static import static_checks
+from opop.gpu.verify.checks_static import static_checks, static_degraded_pass
 
 from .capability import DegradationReason, StageCapability, assess_stage_capabilities
 
@@ -101,7 +100,7 @@ class StageUnavailableError(GpuSearchError):
         return f"stage {self.fidelity.value} is unavailable: {self.reason.value}"
 
 
-class _EmitOnlyExecutor:
+class EmitOnlyExecutor:
     """Static-check executor for emit-only candidates (never executes kernels)."""
 
     def __init__(self, binary_id: ContentId) -> None:
@@ -139,7 +138,7 @@ class ScheduleEvaluator:
         self._suite = suite
         self._available_vram_bytes = available_vram_bytes
         self._compiler = compiler
-        self._executor = _EmitOnlyExecutor(ContentId(str(sha256_id(_BACKEND_LABEL))))
+        self._executor = EmitOnlyExecutor(ContentId(str(sha256_id(_BACKEND_LABEL))))
 
     @property
     def backend(self) -> ArtifactId:
@@ -213,7 +212,7 @@ class ScheduleEvaluator:
                 checks = static_checks(
                     self._region, emitted.candidate, self._environment, self._suite, self._executor
                 )
-                if not self._static_passed(checks):
+                if not static_degraded_pass(checks):
                     failure, detail = EvaluationFailure.REJECTED, "static checks did not pass"
         outcome = self._outcome(identity, candidate, failure)
         return self._evaluation(identity, outcome, failure, detail, source, checks)
@@ -279,21 +278,6 @@ class ScheduleEvaluator:
             case unreachable:
                 assert_never(unreachable)
         return render_templates(template_ids, bindings)
-
-    @staticmethod
-    def _static_passed(checks: tuple[VerificationCheck, ...]) -> bool:
-        """Typed degradation verdict: no FAIL anywhere; every check that is not
-        a GPU prerequisite must PASS; prerequisite checks may degrade to
-        UNAVAILABLE on CPU without failing the stage."""
-        if not checks:
-            return False
-        if any(check.status is CheckStatus.FAIL for check in checks):
-            return False
-        return all(
-            check.status is CheckStatus.PASS
-            for check in checks
-            if not check.name.startswith("prerequisite.")
-        )
 
     def _outcome(
         self,

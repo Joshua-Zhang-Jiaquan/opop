@@ -6,6 +6,7 @@ from opop.gpu.contracts import (
     CandidateMode,
     CapabilityMode,
     CheckStatus,
+    ContentId,
     EnvironmentManifest,
     KernelCandidate,
     RegionKind,
@@ -101,17 +102,29 @@ def _resources(candidate: KernelCandidate) -> VerificationCheck:
     )
 
 
+def resolve_corpus_id(region: SemanticRegion, suite: SuiteManifest) -> ContentId:
+    """Deterministic input-corpus binding ID for (region, suite).
+
+    Memoization seam: batch callers that judge many candidates against the SAME
+    region+suite (the FA census) may compute this once and pass it to
+    :func:`static_checks` instead of recomputing it per candidate.
+    """
+    try:
+        return corpus_digest(region, suite)
+    except FrontendValidationError as error:
+        return summary_digest("corpus.invalid", {"error": str(error)})
+
+
 def static_checks(
     region: SemanticRegion,
     candidate: KernelCandidate,
     environment: EnvironmentManifest,
     suite: SuiteManifest,
     executor: CandidateExecutor,
+    corpus_id: ContentId | None = None,
 ) -> tuple[VerificationCheck, ...]:
-    try:
-        corpus_id = corpus_digest(region, suite)
-    except FrontendValidationError as error:
-        corpus_id = summary_digest("corpus.invalid", {"error": str(error)})
+    if corpus_id is None:
+        corpus_id = resolve_corpus_id(region, suite)
     relevant = tuple(case for case in suite.cases if case.region_id == region.id)
     shape_valid = all(
         len(tensor.shape) == len(tensor.layout.axes)
@@ -150,3 +163,20 @@ def static_checks(
 
 def all_pass(checks: Iterable[VerificationCheck]) -> bool:
     return all(check.status is CheckStatus.PASS for check in checks)
+
+
+def static_degraded_pass(checks: Iterable[VerificationCheck]) -> bool:
+    """CPU-safe static verdict (typed degradation): no check may FAIL, and every
+    check that is not a GPU prerequisite must PASS; ``prerequisite.*`` checks may
+    degrade to UNAVAILABLE without failing the stage (they gate GPU execution,
+    which is absent on CPU)."""
+    materialized = tuple(checks)
+    if not materialized:
+        return False
+    if any(check.status is CheckStatus.FAIL for check in materialized):
+        return False
+    return all(
+        check.status is CheckStatus.PASS
+        for check in materialized
+        if not check.name.startswith("prerequisite.")
+    )

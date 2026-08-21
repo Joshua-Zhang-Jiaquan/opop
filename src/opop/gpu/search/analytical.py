@@ -23,7 +23,8 @@ class AnalyticalAdapter(Protocol):
     """Structural contract for feasibility gates. The VRAM ceiling is part of the
     gate identity: strict replay must apply the same ceiling the run recorded."""
 
-    available_vram_bytes: int
+    @property
+    def available_vram_bytes(self) -> int: ...
 
     def feasible(self, candidate: CandidateParameters) -> bool: ...
 

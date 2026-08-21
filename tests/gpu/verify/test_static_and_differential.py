@@ -13,9 +13,11 @@ from opop.gpu.contracts import (
     OperationAttribute,
     ResourceLimits,
     ResourceUsage,
+    VerificationCheck,
     VerificationStatus,
 )
 from opop.gpu.verify import BindingMismatchError, GateRequest, admit_timing, verify_candidate
+from opop.gpu.verify.checks_static import resolve_corpus_id, static_checks, static_degraded_pass
 
 from .conftest import (
     CorrectExecutor,
@@ -115,3 +117,49 @@ def test_gradient_mismatch_and_stale_binary_are_rejected() -> None:
             policy=request.policy,
             identity=replace(_identity(request), candidate_binary_id=digest("8")),
         )
+
+
+def _check(name: str, status: CheckStatus) -> VerificationCheck:
+    return VerificationCheck(name, status, digest("a"))
+
+
+def test_static_degraded_pass_accepts_unavailable_gpu_prerequisites() -> None:
+    checks = (
+        _check("static.semantics", CheckStatus.PASS),
+        _check("static.shapes", CheckStatus.PASS),
+        _check("prerequisite.candidate_mode", CheckStatus.UNAVAILABLE),
+        _check("prerequisite.sandbox", CheckStatus.UNAVAILABLE),
+    )
+    assert static_degraded_pass(checks) is True
+
+
+def test_static_degraded_pass_rejects_any_fail() -> None:
+    checks = (
+        _check("static.semantics", CheckStatus.FAIL),
+        _check("prerequisite.sandbox", CheckStatus.UNAVAILABLE),
+    )
+    assert static_degraded_pass(checks) is False
+
+
+def test_static_degraded_pass_rejects_unavailable_non_prerequisite() -> None:
+    assert static_degraded_pass((_check("static.semantics", CheckStatus.UNAVAILABLE),)) is False
+
+
+def test_static_degraded_pass_rejects_empty() -> None:
+    assert static_degraded_pass(()) is False
+
+
+def test_static_checks_cached_corpus_id_matches_default() -> None:
+    # Given a region, candidate, and suite judged with and without a precomputed corpus ID.
+    region = sdpa_region()
+    kernel = candidate(region)
+    manifest = environment()
+    cases = suite(region)
+    executor = CorrectExecutor()
+
+    # When judged through the memoization seam, then every check is identical.
+    default = static_checks(region, kernel, manifest, cases, executor)
+    cached = static_checks(
+        region, kernel, manifest, cases, executor, resolve_corpus_id(region, cases)
+    )
+    assert default == cached

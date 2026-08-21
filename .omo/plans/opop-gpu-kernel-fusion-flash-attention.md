@@ -170,15 +170,24 @@ mostly in parallel (both consume Wave 1). Within Wave 1, todos 4/6/7 parallelize
   bench/__init__ kept torch-free (direct-import module); full GPU suite 879 green.
 
 ### Wave 2 — Direction 2: flash-attention generation
-- [ ] 10. FA suite + split manifest: tuning suite (public axes subset) + held-out
+- [x] 10. FA suite + split manifest: tuning suite (public axes subset) + held-out
   final = sdpa-final-v1 (128 cases, one-shot); seal + leakage audit between tuning
   and final axes.
-- [ ] 11. FA emit + static census on tuning suite (T2 evidence):
+  OUTCOME: fa_split.py — sealed SplitManifest binding the preregistration, 5-check
+  fail-closed leakage audit, 128 tuning cases materialized protocol-order; 14 tests;
+  full GPU suite 893 green.
+- [x] 11. FA emit + static census on tuning suite (T2 evidence):
   `generate_sdpa_candidates` × `static_checks`; rejection taxonomy; census receipt.
   Runs now.
-- [ ] 12. FA analytical search campaign: `run_search` with schedule evaluator
+  OUTCOME: fa_census.py + resolve_corpus_id memoization seam (40x speedup, equivalence-
+  tested); full census sealed: 128 cases, 4608/4608 static_pass, 0 fail, 0 denied;
+  hash a6bad6ef... matches artifact on disk; GPU suite 903 green. T2 evidence only.
+- [x] 12. FA analytical search campaign: `run_search` with schedule evaluator
   (STATIC mode) + roofline + acquisition ablations (EI/UCB/RANDOM/ANALYTICAL_ONLY)
   × seeds 17/29/43; journal/replay/freeze; T2/T3 protocol evidence. Runs now.
+  OUTCOME: AnalyticalScheduleEvaluator (real STATIC + roofline/wave score) + fa_search
+  runner; 12 campaigns x 192 proposals each, all replayed; summary sealed 5f5a950b...;
+  honest finding: RANDOM outperformed EI/UCB on the ridge landscape; GPU suite 917 green.
 - [ ] 13. (GPU-gated) FA differential verification + timing admission on SM89:
   compile top-k per case; `differential_checks` vs `execute_sdpa`; `admit_timing`;
   T4-T5 exploratory.
@@ -187,10 +196,16 @@ mostly in parallel (both consume Wave 1). Within Wave 1, todos 4/6/7 parallelize
   todos 11-13 green.
 
 ### Wave 3 — Direction 1: fusion + schedule optimization
-- [ ] 15. Fusion suite + eager plans: chains (SDPA flagship, matmul→scale→softmax
+- [x] 15. Fusion suite + eager plans: chains (SDPA flagship, matmul→scale→softmax
   epilogue, RWKV7 core vs host composition), case axes, splits, sealed manifest.
-- [ ] 16. Fusion analytical campaign: fuse-or-not + schedule decisions driven by
+  OUTCOME: fusion_suite.py — 3 chains x 20 cases (10 tuning / 10 held-out, disjoint
+  censuses), eager plans + byte models + FusionMetrics per case, sealed manifest +
+  fail-closed 4-check split audit; 11 tests; GPU suite 928 green.
+- [x] 16. Fusion analytical campaign: fuse-or-not + schedule decisions driven by
   roofline; journal/replay; T2. Runs now.
+  OUTCOME: fusion_campaign.py — 10 tuning cases all decide FUSE analytically
+  (speedups 3.5x-160x roofline; flagship block_m=32 wave-optimal); journal + strict
+  replay + sealed summary b909e3d5...; 7 tests; GPU suite 935 green. T2 evidence only.
 - [ ] 17. (GPU-gated) Fusion A/B timing vs eager: `measure_case` paired protocol
   (candidate=fused, baseline=eager); FT1 input; exploratory T5-T6.
 - [ ] 18. (GPU-gated) Schedule-optimization matched-budget comparison: OPOP-guided
