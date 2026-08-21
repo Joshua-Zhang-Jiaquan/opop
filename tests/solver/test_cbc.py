@@ -22,8 +22,13 @@ CBC is OPTIONAL: every solving test SKIPS (never fails) via
 from __future__ import annotations
 
 import math
+import os
 import random
+import subprocess
+import sys
+import time
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -37,7 +42,11 @@ from opop.model.ir import (
     VarType,
 )
 from opop.model.state import Phi, SolveTrace
-from opop.solver.cbc import CBC_WHITELISTED_PARAMS, CbcKernel
+from opop.solver.cbc import (
+    CBC_WATCHDOG_STATUS,
+    CBC_WHITELISTED_PARAMS,
+    CbcKernel,
+)
 from opop.solver.kernel import SolverKernel
 
 _MEMORY_MB = 4096
@@ -284,3 +293,69 @@ def test_non_whitelisted_param_is_rejected(
     phi = Phi(p={"mip_rel_gap": 0.5})
     with pytest.raises(ValueError, match="whitelist"):
         kernel.solve(_knapsack_ir(), phi, time_limit=30.0, memory_limit_mb=_MEMORY_MB, seed=0)
+
+
+def _process_alive(pid: int) -> bool:
+    if os.name == "nt":
+        result = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return str(pid) in result.stdout
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def test_watchdog_returns_a_censored_trace_when_the_child_hangs() -> None:
+    class _HungKernel(CbcKernel):
+        def _worker_command(self) -> list[str]:
+            return [sys.executable, "-c", "import time; time.sleep(60)"]
+
+    kernel = _HungKernel(watchdog_grace_seconds=1.0)
+    started = time.monotonic()
+    trace = kernel.solve(
+        _knapsack_ir(), Phi(), time_limit=0.5, memory_limit_mb=_MEMORY_MB, seed=0
+    )
+    elapsed = time.monotonic() - started
+
+    assert trace.censored is True
+    assert trace.status == CBC_WATCHDOG_STATUS
+    # Maximize problem with no incumbent: the no-bound sentinel, never a fake value.
+    assert trace.primal_bound_series[-1] == -math.inf
+    assert trace.time_series[-1] == pytest.approx(0.5)
+    assert 1.0 <= elapsed <= 30.0, f"watchdog returned after {elapsed}s"
+
+
+def test_watchdog_kills_the_solver_process_tree(tmp_path: Path) -> None:
+    pid_file = tmp_path / "grandchild.pid"
+    script = (
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
+        "time.sleep(60)\n"
+    )
+
+    class _TreeKernel(CbcKernel):
+        def _worker_command(self) -> list[str]:
+            return [sys.executable, "-c", script]
+
+    kernel = _TreeKernel(watchdog_grace_seconds=1.0)
+    trace = kernel.solve(
+        _knapsack_ir(), Phi(), time_limit=0.5, memory_limit_mb=_MEMORY_MB, seed=0
+    )
+    assert trace.censored is True
+    assert pid_file.exists(), "worker did not spawn its grandchild before the watchdog fired"
+    grandchild_pid = int(pid_file.read_text())
+    deadline = time.monotonic() + 15.0
+    while time.monotonic() < deadline and _process_alive(grandchild_pid):
+        time.sleep(0.2)
+    assert not _process_alive(grandchild_pid), (
+        f"grandchild {grandchild_pid} survived the watchdog tree kill"
+    )

@@ -8,7 +8,14 @@ from .candidates import (
     ResourceUsage,
     ScheduleSpec,
 )
-from .codec import Contract, canonical_json_bytes, content_id, decode_contract, encode_contract, reject_migration
+from .codec import (
+    Contract,
+    canonical_json_bytes,
+    content_id,
+    decode_contract,
+    encode_contract,
+    reject_migration,
+)
 from .enums import (
     Backend,
     CandidateMode,
@@ -36,7 +43,13 @@ from .errors import (
     UnknownFieldError,
     UnsupportedVersionError,
 )
-from .evidence import LineageManifest, Measurement, TimingPair, VerificationCheck, VerificationReport
+from .evidence import (
+    LineageManifest,
+    Measurement,
+    TimingPair,
+    VerificationCheck,
+    VerificationReport,
+)
 from .execution import (
     BuildManifest,
     Entrypoint,
@@ -46,6 +59,7 @@ from .execution import (
     RuntimeArtifact,
     SourceManifest,
 )
+from .fusion import EagerPlanSpec, EagerPlanStep, FusionMetrics
 from .ids import (
     CandidateId,
     CheckpointId,
@@ -62,7 +76,15 @@ from .ids import (
     TensorId,
     VerificationReportId,
 )
-from .manifests import Capability, CheckpointManifest, EnvironmentManifest, FileDigest, PackageVersion, SuiteCase, SuiteManifest
+from .manifests import (
+    Capability,
+    CheckpointManifest,
+    EnvironmentManifest,
+    FileDigest,
+    PackageVersion,
+    SuiteCase,
+    SuiteManifest,
+)
 from .portfolios import DispatchPortfolio, DispatchRule, ShapeRange
 from .regions import OperationAttribute, SemanticOperation, SemanticRegion
 from .tensors import Dimension, LayoutSpec, SymbolicDim, TensorSpec
@@ -81,8 +103,10 @@ __all__ = (
     "Backend", "BuildManifest", "CandidateId", "CandidateMode", "Capability", "CapabilityMode",
     "CheckStatus", "CheckpointId", "CheckpointManifest", "ClaimScope", "ContentId", "Contract",
     "ContractDecodeError", "ContractKind", "ContractValidationError", "DType", "Dimension",
-    "DispatchPortfolio", "DispatchRule", "Entrypoint", "EnvironmentId", "EnvironmentManifest",
-    "EvidenceTier", "ExecutionRequest", "ExecutionResult", "FileDigest", "GpuContractError",
+    "DispatchPortfolio", "DispatchRule", "EagerPlanSpec", "EagerPlanStep", "Entrypoint",
+    "EnvironmentId", "EnvironmentManifest",
+    "EvidenceTier", "ExecutionRequest", "ExecutionResult", "FileDigest", "FusionMetrics",
+    "GpuContractError",
     "IsolationTier", "KernelCandidate", "LaunchSpec", "LayoutSpec", "LineageManifest",
     "MalformedContractError", "Measurement", "MeasurementId", "MeasurementStatus", "MemoryBuffer",
     "MemoryPlan", "MemorySpace", "MigrationRejectedError", "NamedInt", "NonFiniteNumberError",

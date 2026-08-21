@@ -4,9 +4,9 @@ from dataclasses import dataclass
 
 from opop.gpu.bench import CampaignIdentity
 from opop.gpu.contracts import (
-    CapabilityMode,
-    CandidateMode,
     CandidateId,
+    CandidateMode,
+    CapabilityMode,
     ContentId,
     DispatchRule,
     EnvironmentManifest,
@@ -73,7 +73,7 @@ def required_checks_for(region: SemanticRegion) -> frozenset[str]:
     names = set(REQUIRED_CHECKS)
     if region.kind is RegionKind.RWKV7_RECURRENCE:
         names.add("differential.state")
-    elif parse_sdpa(region).phase is SdpaPhase.FORWARD_BACKWARD:
+    elif region.kind is RegionKind.SDPA and parse_sdpa(region).phase is SdpaPhase.FORWARD_BACKWARD:
         names.update(("differential.backward", "differential.optimizer_step"))
     return frozenset(names)
 

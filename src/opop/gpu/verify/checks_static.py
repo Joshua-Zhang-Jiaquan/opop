@@ -3,18 +3,24 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from opop.gpu.contracts import (
-    CapabilityMode,
     CandidateMode,
+    CapabilityMode,
     CheckStatus,
     EnvironmentManifest,
     KernelCandidate,
+    RegionKind,
     SemanticRegion,
     SuiteManifest,
     TensorRole,
     VerificationCheck,
     content_id,
 )
-from opop.gpu.frontends import FrontendValidationError, parse_laces_rwkv7, parse_sdpa
+from opop.gpu.frontends import (
+    FrontendValidationError,
+    parse_epilogue,
+    parse_laces_rwkv7,
+    parse_sdpa,
+)
 
 from ._hashing import JsonValue, summary_digest
 from .corpus import corpus_digest
@@ -32,10 +38,18 @@ def _capability(environment: EnvironmentManifest, name: str) -> CapabilityMode |
 
 def _semantics(region: SemanticRegion) -> VerificationCheck:
     try:
-        if region.kind.value == "sdpa":
+        if region.kind is RegionKind.SDPA:
             parse_sdpa(region)
-        else:
+        elif region.kind is RegionKind.EPILOGUE_CHAIN:
+            parse_epilogue(region)
+        elif region.kind is RegionKind.RWKV7_RECURRENCE:
             parse_laces_rwkv7(region)
+        else:
+            return _check(
+                "static.semantics",
+                CheckStatus.FAIL,
+                {"error": f"unknown region kind {region.kind!r}"},
+            )
     except FrontendValidationError as error:
         return _check("static.semantics", CheckStatus.FAIL, {"error": str(error)})
     return _check("static.semantics", CheckStatus.PASS, {"region_id": str(region.id)})

@@ -15,6 +15,7 @@ from ._decode_execution import (
     decode_package,
     decode_source,
 )
+from ._decode_fusion import decode_eager_plan, decode_fusion_metrics
 from ._decode_manifests import decode_checkpoint, decode_environment, decode_suite
 from ._decode_portfolios import decode_portfolio
 from ._decode_regions import decode_region
@@ -22,7 +23,14 @@ from .candidates import KernelCandidate
 from .enums import ContractKind
 from .errors import MigrationRejectedError, SchemaMismatchError, UnsupportedVersionError
 from .evidence import LineageManifest, Measurement, VerificationReport
-from .execution import BuildManifest, ExecutionRequest, ExecutionResult, PackageManifest, SourceManifest
+from .execution import (
+    BuildManifest,
+    ExecutionRequest,
+    ExecutionResult,
+    PackageManifest,
+    SourceManifest,
+)
+from .fusion import EagerPlanSpec, FusionMetrics
 from .ids import ContentId
 from .manifests import CheckpointManifest, EnvironmentManifest, SuiteManifest
 from .portfolios import DispatchPortfolio
@@ -46,6 +54,8 @@ Contract: TypeAlias = (
     | PackageManifest
     | ExecutionRequest
     | ExecutionResult
+    | EagerPlanSpec
+    | FusionMetrics
 )
 
 
@@ -79,6 +89,10 @@ def _kind(contract: Contract) -> ContractKind:
             return ContractKind.EXECUTION_REQUEST
         case ExecutionResult():
             return ContractKind.EXECUTION_RESULT
+        case EagerPlanSpec():
+            return ContractKind.EAGER_PLAN
+        case FusionMetrics():
+            return ContractKind.FUSION_METRICS
         case unreachable:
             assert_never(unreachable)
 
@@ -139,6 +153,10 @@ def _decode_payload(kind: ContractKind, value: JsonValue) -> Contract:
             return decode_execution_request(value)
         case ContractKind.EXECUTION_RESULT:
             return decode_execution_result(value)
+        case ContractKind.EAGER_PLAN:
+            return decode_eager_plan(value)
+        case ContractKind.FUSION_METRICS:
+            return decode_fusion_metrics(value)
         case unreachable:
             assert_never(unreachable)
 

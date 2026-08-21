@@ -6,7 +6,14 @@ from typing import Protocol, assert_never
 import torch
 
 from opop.gpu.contracts import Backend, ContentId, RegionKind, SemanticRegion, SuiteCase
-from opop.gpu.reference import Rwkv7Inputs, SdpaInputs, execute_rwkv7, execute_sdpa
+from opop.gpu.reference import (
+    EpilogueInputs,
+    Rwkv7Inputs,
+    SdpaInputs,
+    execute_epilogue,
+    execute_rwkv7,
+    execute_sdpa,
+)
 
 from .corpus import CaseInputs, artifact_digest
 from .policy import TolerancePolicy
@@ -64,6 +71,11 @@ def reference_artifacts(
                 rwkv7_result.final_state,
                 rwkv7_result.state_trace,
             )
+        case RegionKind.EPILOGUE_CHAIN:
+            if not isinstance(inputs, EpilogueInputs):
+                raise TypeError("epilogue verification requires EpilogueInputs")
+            epilogue_result = execute_epilogue(region, inputs)
+            return ExecutionArtifacts(epilogue_result.output)
         case unreachable:
             assert_never(unreachable)
 

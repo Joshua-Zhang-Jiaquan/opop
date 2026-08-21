@@ -2,11 +2,19 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
+from typing import assert_never
 
 import torch
 
-from opop.gpu.contracts import CheckStatus, DType, RegionKind, SemanticRegion, SuiteManifest, VerificationCheck
-from opop.gpu.frontends import SdpaPhase, parse_laces_rwkv7, parse_sdpa
+from opop.gpu.contracts import (
+    CheckStatus,
+    DType,
+    RegionKind,
+    SemanticRegion,
+    SuiteManifest,
+    VerificationCheck,
+)
+from opop.gpu.frontends import SdpaPhase, parse_epilogue, parse_laces_rwkv7, parse_sdpa
 
 from ._hashing import JsonValue, digest_json
 from .corpus import case_inputs
@@ -15,7 +23,15 @@ from .policy import TolerancePolicy, ToleranceSpec
 
 
 def _dtype(region: SemanticRegion) -> DType:
-    return parse_sdpa(region).dtype if region.kind is RegionKind.SDPA else parse_laces_rwkv7(region).dtype
+    match region.kind:
+        case RegionKind.SDPA:
+            return parse_sdpa(region).dtype
+        case RegionKind.EPILOGUE_CHAIN:
+            return parse_epilogue(region).dtype
+        case RegionKind.RWKV7_RECURRENCE:
+            return parse_laces_rwkv7(region).dtype
+        case unreachable:
+            assert_never(unreachable)
 
 
 def _compare(left: torch.Tensor, right: torch.Tensor, tolerance: ToleranceSpec) -> tuple[bool, JsonValue]:

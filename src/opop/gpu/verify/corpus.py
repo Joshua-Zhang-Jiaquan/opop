@@ -6,13 +6,21 @@ from typing import TypeAlias, assert_never
 
 import torch
 
-from opop.gpu.contracts import ContentId, DType, RegionKind, SemanticRegion, SuiteCase, SuiteManifest, content_id
-from opop.gpu.frontends import SdpaPhase, parse_laces_rwkv7, parse_sdpa
-from opop.gpu.reference import Rwkv7Inputs, SdpaInputs
+from opop.gpu.contracts import (
+    ContentId,
+    DType,
+    RegionKind,
+    SemanticRegion,
+    SuiteCase,
+    SuiteManifest,
+    content_id,
+)
+from opop.gpu.frontends import SdpaPhase, parse_epilogue, parse_laces_rwkv7, parse_sdpa
+from opop.gpu.reference import EpilogueInputs, Rwkv7Inputs, SdpaInputs
 
 from ._hashing import JsonValue, digest_json
 
-CaseInputs: TypeAlias = SdpaInputs | Rwkv7Inputs
+CaseInputs: TypeAlias = SdpaInputs | Rwkv7Inputs | EpilogueInputs
 
 
 def _torch_dtype(dtype: DType) -> torch.dtype:
@@ -77,6 +85,25 @@ def case_inputs(region: SemanticRegion, case: SuiteCase) -> CaseInputs:
             )
             state = torch.randn(state_shape, generator=generator) if rwkv7_problem.has_initial_state else None
             return Rwkv7Inputs(streams[0], streams[1], streams[2], torch.randn(value_shape, generator=generator, dtype=dtype), streams[3], streams[4], state)
+        case RegionKind.EPILOGUE_CHAIN:
+            epilogue_problem = parse_epilogue(region)
+            dtype = _torch_dtype(epilogue_problem.dtype)
+            q_shape = (
+                epilogue_problem.batch,
+                epilogue_problem.query_length,
+                epilogue_problem.query_heads,
+                epilogue_problem.head_dim,
+            )
+            kv_shape = (
+                epilogue_problem.batch,
+                epilogue_problem.key_length,
+                epilogue_problem.key_value_heads,
+                epilogue_problem.head_dim,
+            )
+            return EpilogueInputs(
+                torch.randn(q_shape, generator=generator, dtype=dtype),
+                torch.randn(kv_shape, generator=generator, dtype=dtype),
+            )
         case unreachable:
             assert_never(unreachable)
 
@@ -105,6 +132,8 @@ def _input_tensors(inputs: CaseInputs) -> dict[str, torch.Tensor]:
         if inputs.dout is not None:
             values["dout"] = inputs.dout
         return values
+    if isinstance(inputs, EpilogueInputs):
+        return {"q": inputs.q, "k": inputs.k}
     values = dict(zip(("r", "w", "k", "v", "kk", "a"), inputs.streams, strict=True))
     if inputs.initial_state is not None:
         values["initial_state"] = inputs.initial_state

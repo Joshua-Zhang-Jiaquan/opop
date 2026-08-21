@@ -48,6 +48,8 @@ class ContractKind(StrEnum):
     PACKAGE_MANIFEST = "package_manifest"
     EXECUTION_REQUEST = "execution_request"
     EXECUTION_RESULT = "execution_result"
+    EAGER_PLAN = "eager_plan"
+    FUSION_METRICS = "fusion_metrics"
 
 
 @unique
@@ -90,6 +92,7 @@ class PairOrder(StrEnum):
 class RegionKind(StrEnum):
     SDPA = "sdpa"
     RWKV7_RECURRENCE = "rwkv7_recurrence"
+    EPILOGUE_CHAIN = "epilogue_chain"
 
 
 @unique
